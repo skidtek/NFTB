@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>com.skstudio.nfm</string>
+	<key>CFBundleName</key>
+	<string>NFM</string>
+	<key>CFBundleDisplayName</key>
+	<string>NFM</string>
+	<key>CFBundleExecutable</key>
+	<string>nfm</string>
+	<key>CFBundleIconFile</key>
+	<string>NFM</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>__VERSION__</string>
+	<key>CFBundleVersion</key>
+	<string>__BUILD__</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>fr</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>26.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSAppSleepDisabled</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>© SKStudio</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>NFM lit votre agenda pour vous alerter en plein écran avant chaque réunion. Rien ne quitte votre Mac.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.skstudio.nfm</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>nfm</string>
+			</array>
+		</dict>
+	</array>
+	<key>ToolboxModule</key>
+	<true/>
+	<key>ToolboxDisplayName</key>
+	<string>NFM</string>
+	<key>ToolboxFullName</key>
+	<string>Never Forget Meeting</string>
+	<key>ToolboxSummary</key>
+	<string>Alerte plein écran avant chaque réunion, pour ne jamais en rater une.</string>
+	<key>ToolboxActions</key>
+	<array>
+		<dict>
+			<key>Title</key>
+			<string>Rejoindre la prochaine réunion</string>
+			<key>URL</key>
+			<string>nfm://join-next</string>
+		</dict>
+		<dict>
+			<key>Title</key>
+			<string>Tester l'alerte</string>
+			<key>URL</key>
+			<string>nfm://test-alert</string>
+		</dict>
+	</array>
+</dict>
+</plist>

@@ -1,0 +1,54 @@
+# Boîte à outils SKStudio
+
+Des petites apps macOS natives, écrites en Rust, qui font chacune une seule chose bien. Chaque outil est une app indépendante.
+
+| App | Ce qu'elle fait | Version |
+| --- | --- | --- |
+| [NFM — Never Forget Meeting](apps/nfm) | Alerte plein écran avant chaque réunion de votre agenda, avec « Rejoindre » en un clic. | 0.1.0 |
+
+D'autres outils arrivent : ils seront ajoutés ici au fil de leur publication.
+
+## Principes
+
+- **Natives :** interface 100 % AppKit (via [`objc2`](https://github.com/madsmtm/objc2)), pas de web view.
+- **Privées :** aucun compte, aucun serveur, aucune télémétrie, aucun accès réseau.
+- **Légères :** une icône dans la barre des menus, pas d'icône dans le Dock.
+- **Personnalisables :** chaque comportement visible a un défaut sobre et un réglage.
+
+## Installer depuis le code source
+
+Prérequis : un Mac Apple silicon sous macOS 26, les outils en ligne de commande Xcode (`xcode-select --install`) et Rust ([rustup.rs](https://rustup.rs)).
+
+```bash
+git clone https://github.com/skidtek/toolbox.git
+cd toolbox
+make install APP=nfm
+```
+
+L'app est construite, signée et copiée dans `/Applications`, puis lancée.
+
+**Signature :** sans certificat, l'app est signée « ad-hoc » et fonctionne normalement, mais macOS redemande ses autorisations après chaque recompilation. Pour l'éviter, créez une fois un certificat de signature de code auto-signé dans Trousseau d'accès (Assistant de certification → Créer un certificat, type « Signature de code »), puis :
+
+```bash
+SIGN_IDENTITY="Nom de votre certificat" make install APP=nfm
+```
+
+## Développer
+
+```bash
+make check              # format, lints, tests
+make run APP=nfm        # construit et lance depuis target/
+```
+
+| Dossier | Contenu |
+| --- | --- |
+| `apps/<app>/<app>-core` | Logique métier en Rust pur, testée, sans framework Apple |
+| `apps/<app>/<app>-macos` | Interface et intégration macOS de l'app |
+| `apps/<app>/<app>` | Binaire, `Info.plist`, entitlements, icône |
+| `apps/<app>/SPEC.md` | Cahier des charges de l'app |
+| `crates/toolbox-kit` | Code macOS partagé entre les apps |
+| `scripts/` | Construction du `.app` (`bundle.sh`) et des icônes |
+
+## Licence
+
+[MIT](LICENSE) © 2026 SKStudio
