@@ -1,6 +1,6 @@
-# Boîte à outils SKStudio
+# NFTB — Never Forget Toolbox
 
-Des petites apps macOS natives, écrites en Rust, qui font chacune une seule chose bien. Chaque outil est une app indépendante.
+La boîte à outils de SKStudio : des petites apps macOS natives, écrites en Rust, qui font chacune une seule chose bien. Chaque outil est une app indépendante.
 
 | App | Ce qu'elle fait | Version |
 | --- | --- | --- |
@@ -20,8 +20,8 @@ D'autres outils arrivent : ils seront ajoutés ici au fil de leur publication.
 Prérequis : un Mac Apple silicon sous macOS 26, les outils en ligne de commande Xcode (`xcode-select --install`) et Rust ([rustup.rs](https://rustup.rs)).
 
 ```bash
-git clone https://github.com/skidtek/toolbox.git
-cd toolbox
+git clone https://github.com/skidtek/NFTB.git
+cd NFTB
 make install APP=nfm
 ```
 
