@@ -8,6 +8,15 @@ La boîte à outils de SKStudio : des petites apps macOS natives, écrites en Ru
 
 D'autres outils arrivent : ils seront ajoutés ici au fil de leur publication.
 
+## Aperçu
+
+### NFM — Never Forget Meeting
+
+![L'alerte plein écran, quelques minutes avant la réunion](docs/screenshots/nfm-alerte.png)
+
+*L'alerte plein écran, quelques minutes avant la réunion*
+
+
 ## Principes
 
 - **Natives :** interface 100 % AppKit (via [`objc2`](https://github.com/madsmtm/objc2)), pas de web view.
