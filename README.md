@@ -5,6 +5,7 @@ La boîte à outils de SKStudio : des petites apps macOS natives, écrites en Ru
 | App | Ce qu'elle fait | Version |
 | --- | --- | --- |
 | [NFM — Never Forget Meeting](apps/nfm) | Alerte plein écran avant chaque réunion de votre agenda, avec « Rejoindre » en un clic. | 0.1.0 |
+| [NFP — Never Forget a Paste](apps/nfp) | Historique du presse-papiers : retrouver au clavier et recoller tout ce qui a été copié. | 0.1.0 |
 
 D'autres outils arrivent : ils seront ajoutés ici au fil de leur publication.
 
@@ -15,6 +16,13 @@ D'autres outils arrivent : ils seront ajoutés ici au fil de leur publication.
 ![L'alerte plein écran, quelques minutes avant la réunion](docs/screenshots/nfm-alerte.png)
 
 *L'alerte plein écran, quelques minutes avant la réunion*
+
+
+### NFP — Never Forget a Paste
+
+![Le bandeau de l'historique : textes, liens, couleurs, recherche et filtres](docs/screenshots/nfp-historique.png)
+
+*Le bandeau de l'historique : textes, liens, couleurs, recherche et filtres*
 
 
 ## Principes

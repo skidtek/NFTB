@@ -5,6 +5,9 @@ members = [
     "apps/nfm/nfm-core",
     "apps/nfm/nfm-macos",
     "apps/nfm/nfm",
+    "apps/nfp/nfp-core",
+    "apps/nfp/nfp-macos",
+    "apps/nfp/nfp",
 ]
 
 [workspace.package]
@@ -25,6 +28,8 @@ toolbox-kit = { path = "crates/toolbox-kit" }
 
 nfm-core = { path = "apps/nfm/nfm-core" }
 nfm-macos = { path = "apps/nfm/nfm-macos" }
+nfp-core = { path = "apps/nfp/nfp-core" }
+nfp-macos = { path = "apps/nfp/nfp-macos" }
 
 [profile.release]
 lto = "thin"

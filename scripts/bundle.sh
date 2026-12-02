@@ -56,6 +56,12 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "target/aarch64-apple-darwin/release/$EXECUTABLE" "$APP/Contents/MacOS/$EXECUTABLE"
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD/" "$PLIST" > "$APP/Contents/Info.plist"
 plutil -lint -s "$APP/Contents/Info.plist"
+# Dernier commit qui touche l'app ou le code partagé : OFA le compare au dépôt
+# pour signaler une mise à jour, même sans changement de numéro de version.
+COMMIT="$(git log -1 --format=%H -- "apps/$APP_ID" crates/toolbox-kit 2>/dev/null || true)"
+if [ -n "$COMMIT" ]; then
+  /usr/libexec/PlistBuddy -c "Add :ToolboxSourceCommit string $COMMIT" "$APP/Contents/Info.plist"
+fi
 for icon in "$SRC"/*.icns; do
   if [ -f "$icon" ]; then
     cp "$icon" "$APP/Contents/Resources/"

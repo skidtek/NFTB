@@ -1,0 +1,12 @@
+[package]
+name = "nfp"
+version = "0.1.0"
+description = "NFP — Never Forget a Paste"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+nfp-macos.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

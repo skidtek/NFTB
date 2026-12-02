@@ -1,5 +1,6 @@
 //! Icône de barre des menus et construction de menus `NSMenu` standard.
 
+use objc2::Message;
 use objc2::rc::Retained;
 use objc2::runtime::Sel;
 use objc2::{MainThreadMarker, MainThreadOnly};
@@ -15,6 +16,10 @@ use objc2_foundation::NSString;
 pub struct MenuBarIcon {
     item: Retained<NSStatusItem>,
     mtm: MainThreadMarker,
+    /// Image (symbole ou dessin) et description courants, pour redessiner avec
+    /// ou sans pastille.
+    symbol: std::cell::RefCell<(Source, String)>,
+    badge: std::cell::Cell<bool>,
 }
 
 impl MenuBarIcon {
@@ -22,38 +27,92 @@ impl MenuBarIcon {
     /// `label` sert de description VoiceOver et d'info-bulle.
     pub fn new(mtm: MainThreadMarker, symbol: &str, label: &str) -> Self {
         let item = NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
-        let icon = Self { item, mtm };
+        let icon = Self {
+            item,
+            mtm,
+            symbol: std::cell::RefCell::new((Source::Symbol(String::new()), String::new())),
+            badge: Default::default(),
+        };
         icon.set_symbol(symbol, label);
         icon
     }
 
+    /// Crée l'icône avec une image dessinée par l'app (ex. son pictogramme, voir
+    /// [`drawn_image`]) plutôt qu'un SF Symbol. Elle est rendue en « template ».
+    pub fn with_image(mtm: MainThreadMarker, image: &NSImage, label: &str) -> Self {
+        let item = NSStatusBar::systemStatusBar().statusItemWithLength(NSVariableStatusItemLength);
+        let icon = Self {
+            item,
+            mtm,
+            symbol: std::cell::RefCell::new((Source::Image(image.retain()), label.to_owned())),
+            badge: Default::default(),
+        };
+        icon.render();
+        icon
+    }
+
+    /// Remplace l'image affichée par une image dessinée.
+    pub fn set_image(&self, image: &NSImage, label: &str) {
+        *self.symbol.borrow_mut() = (Source::Image(image.retain()), label.to_owned());
+        self.render();
+    }
+
     /// Change le symbole affiché (ex. état d'avertissement) et sa description.
     pub fn set_symbol(&self, symbol: &str, label: &str) {
+        *self.symbol.borrow_mut() = (Source::Symbol(symbol.to_owned()), label.to_owned());
+        self.render();
+    }
+
+    /// Pastille (petit point en haut à droite de l'icône), ex. « mise à jour
+    /// disponible ». Elle reste « template » : elle suit les couleurs de la barre.
+    pub fn set_badge(&self, on: bool) {
+        if self.badge.replace(on) != on {
+            self.render();
+        }
+    }
+
+    fn render(&self) {
+        let (source, label) = self.symbol.borrow().clone();
         let Some(button) = self.item.button(self.mtm) else {
             return;
         };
-        let label = NSString::from_str(label);
-        let image = NSImage::imageWithSystemSymbolName_accessibilityDescription(
-            &NSString::from_str(symbol),
-            Some(&label),
-        );
-        // Rendu par défaut : un symbole de 13 pt aux traits fins, à cheval sur deux
-        // pixels sur un écran 1× (gris et flou). En 15 pt « medium », taille
-        // arrondie au point, il est net et blanc comme les autres icônes.
-        // SAFETY: constante AppKit fournie par le système.
-        let config = objc2_app_kit::NSImageSymbolConfiguration::configurationWithPointSize_weight(
-            15.0,
-            unsafe { objc2_app_kit::NSFontWeightMedium },
-        );
-        let image = image.map(|i| i.imageWithSymbolConfiguration(&config).unwrap_or(i));
+        let label = NSString::from_str(&label);
+        let image = match source {
+            Source::Image(image) => Some(image),
+            Source::Symbol(symbol) => {
+                let image = NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                    &NSString::from_str(&symbol),
+                    Some(&label),
+                );
+                // Rendu par défaut : un symbole de 13 pt aux traits fins, à cheval sur
+                // deux pixels sur un écran 1× (gris et flou). En 15 pt « medium »,
+                // taille arrondie au point, il est net et blanc comme les autres icônes.
+                // SAFETY: constante AppKit fournie par le système.
+                let config =
+                    objc2_app_kit::NSImageSymbolConfiguration::configurationWithPointSize_weight(
+                        15.0,
+                        unsafe { objc2_app_kit::NSFontWeightMedium },
+                    );
+                image.map(|i| {
+                    let i = i.imageWithSymbolConfiguration(&config).unwrap_or(i);
+                    let size = i.size();
+                    i.setSize(objc2_foundation::NSSize::new(
+                        size.width.round(),
+                        size.height.round(),
+                    ));
+                    i
+                })
+            }
+        };
         match image {
             Some(image) => {
-                let size = image.size();
-                image.setSize(objc2_foundation::NSSize::new(
-                    size.width.round(),
-                    size.height.round(),
-                ));
+                let image = if self.badge.get() {
+                    with_badge(&image)
+                } else {
+                    image
+                };
                 image.setTemplate(true);
+                image.setAccessibilityDescription(Some(&label));
                 button.setImage(Some(&image));
             }
             // Symbole inconnu sur ce système : un texte plutôt qu'une icône vide.
@@ -85,6 +144,60 @@ impl MenuBarIcon {
     pub fn set_visible(&self, visible: bool) {
         self.item.setVisible(visible);
     }
+}
+
+/// D'où vient l'image de l'icône.
+#[derive(Clone)]
+enum Source {
+    Symbol(String),
+    Image(Retained<NSImage>),
+}
+
+/// Une image dessinée à la demande (à chaque résolution d'écran, donc nette en
+/// 1× comme en 2×). `draw` reçoit le rectangle, origine en bas à gauche, en points.
+pub fn drawn_image(
+    width: f64,
+    height: f64,
+    draw: impl Fn(objc2_foundation::NSRect) + 'static,
+) -> Retained<NSImage> {
+    let block = block2::RcBlock::new(move |rect: objc2_foundation::NSRect| {
+        draw(rect);
+        objc2::runtime::Bool::YES
+    });
+    NSImage::imageWithSize_flipped_drawingHandler(
+        objc2_foundation::NSSize::new(width, height),
+        false,
+        &block,
+    )
+}
+
+/// L'image avec un point en haut à droite, détouré pour rester lisible.
+fn with_badge(base: &NSImage) -> Retained<NSImage> {
+    use objc2_app_kit::{NSBezierPath, NSColor, NSCompositingOperation, NSGraphicsContext};
+    use objc2_foundation::{NSPoint, NSRect, NSSize};
+    let size = base.size();
+    let base = base.retain();
+    let block = block2::RcBlock::new(move |rect: NSRect| -> objc2::runtime::Bool {
+        base.drawInRect(rect);
+        let dot = 6.0;
+        let ring = 1.5;
+        let center = NSPoint::new(rect.size.width - dot / 2.0, rect.size.height - dot / 2.0);
+        let oval = |radius: f64| {
+            NSBezierPath::bezierPathWithOvalInRect(NSRect::new(
+                NSPoint::new(center.x - radius, center.y - radius),
+                NSSize::new(radius * 2.0, radius * 2.0),
+            ))
+        };
+        if let Some(context) = NSGraphicsContext::currentContext() {
+            context.setCompositingOperation(NSCompositingOperation::Clear);
+            oval(dot / 2.0 + ring).fill();
+            context.setCompositingOperation(NSCompositingOperation::SourceOver);
+        }
+        NSColor::blackColor().set();
+        oval(dot / 2.0).fill();
+        objc2::runtime::Bool::YES
+    });
+    NSImage::imageWithSize_flipped_drawingHandler(size, false, &block)
 }
 
 /// Un élément de menu. `action` est envoyé au premier répondeur (cible nulle),

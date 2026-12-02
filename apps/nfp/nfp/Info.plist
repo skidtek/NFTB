@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>com.skstudio.nfp</string>
+	<key>CFBundleName</key>
+	<string>NFP</string>
+	<key>CFBundleDisplayName</key>
+	<string>NFP</string>
+	<key>CFBundleExecutable</key>
+	<string>nfp</string>
+	<key>CFBundleIconFile</key>
+	<string>NFP</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>__VERSION__</string>
+	<key>CFBundleVersion</key>
+	<string>__BUILD__</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>fr</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>26.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSAppSleepDisabled</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>© SKStudio</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.skstudio.nfp</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>nfp</string>
+			</array>
+		</dict>
+	</array>
+	<key>ToolboxModule</key>
+	<true/>
+	<key>ToolboxDisplayName</key>
+	<string>NFP</string>
+	<key>ToolboxFullName</key>
+	<string>Never Forget a Paste</string>
+	<key>ToolboxSummary</key>
+	<string>Historique du presse-papiers : retrouver et recoller tout ce qui a été copié.</string>
+	<key>ToolboxActions</key>
+	<array>
+		<dict>
+			<key>Title</key>
+			<string>Ouvrir l'historique</string>
+			<key>URL</key>
+			<string>nfp://open</string>
+		</dict>
+		<dict>
+			<key>Group</key>
+			<string>Mettre en pause</string>
+			<key>Title</key>
+			<string>5 min</string>
+			<key>URL</key>
+			<string>nfp://pause?minutes=5</string>
+		</dict>
+		<dict>
+			<key>Group</key>
+			<string>Mettre en pause</string>
+			<key>Title</key>
+			<string>15 min</string>
+			<key>URL</key>
+			<string>nfp://pause?minutes=15</string>
+		</dict>
+		<dict>
+			<key>Group</key>
+			<string>Mettre en pause</string>
+			<key>Title</key>
+			<string>30 min</string>
+			<key>URL</key>
+			<string>nfp://pause?minutes=30</string>
+		</dict>
+		<dict>
+			<key>Group</key>
+			<string>Mettre en pause</string>
+			<key>Title</key>
+			<string>1 h</string>
+			<key>URL</key>
+			<string>nfp://pause?minutes=60</string>
+		</dict>
+		<dict>
+			<key>Group</key>
+			<string>Mettre en pause</string>
+			<key>Title</key>
+			<string>Jusqu'à reprise</string>
+			<key>URL</key>
+			<string>nfp://pause</string>
+		</dict>
+		<dict>
+			<key>Title</key>
+			<string>Reprendre</string>
+			<key>URL</key>
+			<string>nfp://resume</string>
+		</dict>
+	</array>
+</dict>
+</plist>
