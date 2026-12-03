@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>com.skstudio.ofa</string>
+	<key>CFBundleName</key>
+	<string>OFA</string>
+	<key>CFBundleDisplayName</key>
+	<string>OFA</string>
+	<key>CFBundleExecutable</key>
+	<string>ofa</string>
+	<key>CFBundleIconFile</key>
+	<string>OFA</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>__VERSION__</string>
+	<key>CFBundleVersion</key>
+	<string>__BUILD__</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>fr</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>26.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>© SKStudio</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.skstudio.ofa</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>ofa</string>
+			</array>
+		</dict>
+	</array>
+	<key>ToolboxModule</key>
+	<true/>
+	<key>ToolboxDisplayName</key>
+	<string>OFA</string>
+	<key>ToolboxFullName</key>
+	<string>One For All</string>
+	<key>ToolboxSummary</key>
+	<string>Le lanceur de la boîte à outils : chaque outil, son état et ses Réglages, au même endroit.</string>
+</dict>
+</plist>

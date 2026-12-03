@@ -8,6 +8,12 @@ members = [
     "apps/nfp/nfp-core",
     "apps/nfp/nfp-macos",
     "apps/nfp/nfp",
+    "apps/nff/nff-core",
+    "apps/nff/nff-macos",
+    "apps/nff/nff",
+    "apps/ofa/ofa-core",
+    "apps/ofa/ofa-macos",
+    "apps/ofa/ofa",
 ]
 
 [workspace.package]
@@ -30,6 +36,10 @@ nfm-core = { path = "apps/nfm/nfm-core" }
 nfm-macos = { path = "apps/nfm/nfm-macos" }
 nfp-core = { path = "apps/nfp/nfp-core" }
 nfp-macos = { path = "apps/nfp/nfp-macos" }
+nff-core = { path = "apps/nff/nff-core" }
+nff-macos = { path = "apps/nff/nff-macos" }
+ofa-core = { path = "apps/ofa/ofa-core" }
+ofa-macos = { path = "apps/ofa/ofa-macos" }
 
 [profile.release]
 lto = "thin"

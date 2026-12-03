@@ -1,0 +1,1480 @@
+//! État de NFF, vivant sur le thread principal.
+
+use std::cell::{OnceCell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use nff_core::{AfterCapture, BUNDLE_ID, Mode, SaveFolder};
+use objc2::MainThreadMarker;
+use objc2::rc::Retained;
+use objc2_app_kit::NSMenu;
+use toolbox_kit::accent::{self, Accent};
+use toolbox_kit::appearance::{self, Appearance};
+use toolbox_kit::dialogs;
+use toolbox_kit::global_shortcut::GlobalShortcut;
+use toolbox_kit::hotkey::Shortcut;
+use toolbox_kit::login_item;
+use toolbox_kit::menu_bar::MenuBarIcon;
+use toolbox_kit::system::{self, Observer};
+use toolbox_kit::toast::Toast;
+use toolbox_kit::toolbox;
+
+use crate::bar::CaptureBar;
+use crate::capture::{self, Shot};
+use crate::color_panel::ColorPanel;
+use crate::picker::{self, Picked};
+use crate::settings::{self, SettingsState, SettingsTarget, SettingsUi};
+use crate::thumbnail::Thumbnail;
+use crate::windows::{self, WindowInfo};
+use crate::{menu, prefs};
+
+const SYMBOL: &str = "camera.viewfinder";
+const LABEL: &str = "NFF — Never Forget a Frame";
+
+thread_local! {
+    static APP: OnceCell<Rc<App>> = const { OnceCell::new() };
+}
+
+/// Exécute `f` avec l'app, si elle est installée sur ce thread.
+pub fn with(f: impl FnOnce(&App)) {
+    // `try_with` : à la fermeture de l'app, une fenêtre peut encore rappeler
+    // NFF alors que l'état du fil est déjà détruit ; on ne fait alors rien.
+    if let Some(app) = APP.try_with(|cell| cell.get().cloned()).ok().flatten() {
+        f(&app);
+    }
+}
+
+/// L'action d'un raccourci global : une fonction sans capture par mode.
+fn action(mode: Mode) -> fn() {
+    match mode {
+        Mode::Bar => || with(|a| a.run_mode(Mode::Bar)),
+        Mode::Area => || with(|a| a.run_mode(Mode::Area)),
+        Mode::Window => || with(|a| a.run_mode(Mode::Window)),
+        Mode::Screen => || with(|a| a.run_mode(Mode::Screen)),
+        Mode::Text => || with(|a| a.run_mode(Mode::Text)),
+        Mode::Color => || with(|a| a.run_mode(Mode::Color)),
+        Mode::Measure => || with(|a| a.run_mode(Mode::Measure)),
+        Mode::Last => || with(|a| a.run_mode(Mode::Last)),
+    }
+}
+
+pub struct App {
+    mtm: MainThreadMarker,
+    icon: MenuBarIcon,
+    menu: Retained<NSMenu>,
+    /// Un raccourci global par mode, inscrit au registre partagé (sans conflit).
+    shortcuts: Vec<(Mode, GlobalShortcut)>,
+    /// Refus récents d'un raccourci, à afficher dans l'onglet Raccourcis.
+    messages: RefCell<HashMap<&'static str, String>>,
+    bar: CaptureBar,
+    color_panel: ColorPanel,
+    overlay: toolbox_kit::screen_overlay::ScreenOverlay,
+    thumbnail: Thumbnail,
+    /// Sélection en cours sur le calque (zone ou fenêtre).
+    selecting: RefCell<Selecting>,
+    /// La dernière capture, tant que la vignette est là.
+    shot: RefCell<Option<CurrentShot>>,
+    thumb_timer: RefCell<Option<toolbox_kit::system::Timer>>,
+    capture_timer: RefCell<Option<toolbox_kit::system::Timer>>,
+    /// Ce que le minuteur de capture doit capturer (le calque a disparu entre-temps).
+    pending: std::cell::Cell<Option<Pending>>,
+    /// À quoi sert la capture en cours : image, texte (OCR) ou écran figé (mesure).
+    purpose: std::cell::Cell<Purpose>,
+    /// Mode de la capture en cours (pour l'historique).
+    capture_mode: std::cell::Cell<Mode>,
+    /// Mesure en cours sur l'écran figé.
+    measuring: RefCell<Option<crate::measure::Session>>,
+    toast: Toast,
+    settings_window: RefCell<Option<SettingsUi>>,
+    settings_target: Retained<SettingsTarget>,
+    observers: RefCell<Vec<Observer>>,
+    /// Apparence et accent imposés par OFA, tels que vus la dernière fois.
+    shared_look: RefCell<(Option<Appearance>, Option<Accent>)>,
+}
+
+impl App {
+    /// Crée l'app et l'installe pour ce thread. À appeler une fois, au lancement.
+    pub fn install(mtm: MainThreadMarker, menu: Retained<NSMenu>) {
+        appearance::apply(mtm, appearance::effective());
+        let icon = MenuBarIcon::new(mtm, SYMBOL, LABEL);
+        icon.set_menu(&menu);
+        icon.set_visible(toolbox::icon_visible(BUNDLE_ID).unwrap_or(true));
+        fix_layout_defaults();
+        let shortcuts = Mode::ALL
+            .into_iter()
+            .map(|mode| {
+                let shortcut = GlobalShortcut::new(
+                    BUNDLE_ID,
+                    "NFF",
+                    mode.id(),
+                    mode.title(),
+                    prefs::shortcut(mode),
+                    action(mode),
+                );
+                (mode, shortcut)
+            })
+            .collect();
+        let app = Rc::new(Self {
+            mtm,
+            icon,
+            menu,
+            shortcuts,
+            messages: RefCell::default(),
+            bar: CaptureBar::new(mtm),
+            color_panel: ColorPanel::new(mtm),
+            overlay: toolbox_kit::screen_overlay::ScreenOverlay::new(mtm),
+            thumbnail: Thumbnail::new(mtm),
+            selecting: RefCell::new(Selecting::None),
+            shot: RefCell::default(),
+            thumb_timer: RefCell::default(),
+            capture_timer: RefCell::default(),
+            pending: std::cell::Cell::new(None),
+            purpose: std::cell::Cell::new(Purpose::Shot),
+            capture_mode: std::cell::Cell::new(Mode::Area),
+            measuring: RefCell::default(),
+            toast: Toast::new(mtm),
+            settings_window: RefCell::default(),
+            settings_target: SettingsTarget::new(mtm),
+            observers: RefCell::default(),
+            shared_look: RefCell::new((appearance::shared(), accent::shared())),
+        });
+        APP.with(|cell| {
+            let _ = cell.set(app.clone());
+        });
+        crate::history::purge();
+        capture::set_done(|result| with(|a| a.capture_done(result)));
+        crate::ocr::set_done(|result| with(|a| a.text_recognized(result)));
+        // Reprend les raccourcis choisis dans OFA pendant que NFF était arrêté.
+        for (mode, shortcut) in &app.shortcuts {
+            let current = shortcut.start();
+            prefs::set_shortcut(*mode, current.as_ref());
+            tracing::info!(mode = mode.id(), actif = shortcut.is_active(), "raccourci");
+        }
+        app.observers
+            .borrow_mut()
+            .push(toolbox::observe(|| with(App::toolbox_changed))); // Développement : ouvre la barre au lancement (vérifier son dessin).
+        // Développement : reconnaissance du texte d'une image (mesure du temps).
+        if let Some(path) = std::env::var_os("NFF_DEV_OCR") {
+            let path = path.to_string_lossy().into_owned();
+            if let Some(image) = objc2_app_kit::NSImageRep::imageRepWithContentsOfFile(
+                &objc2_foundation::NSString::from_str(&path),
+            )
+            .and_then(|rep| rep.downcast::<objc2_app_kit::NSBitmapImageRep>().ok())
+            .and_then(|rep| rep.CGImage())
+            {
+                crate::ocr::recognize(&image);
+            }
+        }
+        // Développement : ouvre l'éditeur sur une image (avec des objets d'essai si
+        // NFF_DEV_EDITOR_DEMO est défini), sans capture.
+        if let Some(path) = std::env::var_os("NFF_DEV_EDITOR") {
+            let path = std::path::PathBuf::from(path);
+            if let Some(image) = objc2_app_kit::NSImageRep::imageRepWithContentsOfFile(
+                &objc2_foundation::NSString::from_str(&path.to_string_lossy()),
+            )
+            .and_then(|rep| rep.downcast::<objc2_app_kit::NSBitmapImageRep>().ok())
+            .and_then(|rep| rep.CGImage())
+            {
+                let (w, h) = capture::pixel_size(&image);
+                // Pixels par point (2 par défaut ; NFF_DEV_EDITOR_SCALE=1 pour un écran 1×).
+                let scale = std::env::var("NFF_DEV_EDITOR_SCALE")
+                    .ok()
+                    .and_then(|v| v.parse::<f64>().ok())
+                    .unwrap_or(2.0);
+                let points = objc2_foundation::NSSize::new(w as f64 / scale, h as f64 / scale);
+                if let Err(message) = crate::editor::open_shot(mtm, &image, points, &path) {
+                    tracing::warn!(%message, "éditeur non ouvert");
+                }
+                if std::env::var_os("NFF_DEV_EDITOR_DEMO").is_some() {
+                    crate::editor::add_demo_items();
+                }
+            }
+        }
+        // Développement : ouvre le panneau de la pipette sur l'orange de la spec.
+        if std::env::var_os("NFF_DEV_COLOR").is_some() {
+            std::mem::forget(system::after(1.0, || {
+                with(|a| a.color_picked(picker::from_hex("#FF9F0A")))
+            }));
+        }
+        // Développement : history, colors, settings, capture (200 × 120 pt au coin de l'écran),
+        // ou le chemin d'une image à garder au premier plan.
+        if std::env::var_os("NFF_DEV_OPEN").is_some() {
+            std::mem::forget(system::after(1.0, || with(App::dev_open)));
+        }
+        if std::env::var_os("NFF_DEV_CAPTURABLE").is_some() {
+            std::mem::forget(system::after(1.0, || with(|a| a.run_mode(Mode::Bar))));
+        }
+    }
+
+    fn dev_open(&self) {
+        let what = std::env::var("NFF_DEV_OPEN").unwrap_or_default();
+        match what.as_str() {
+            "history" => self.open_history(),
+            "colors" => self.open_colors(),
+            "settings" => self.open_settings(),
+            "capture" => {
+                self.purpose.set(Purpose::Shot);
+                self.schedule_capture(Pending::Rect(nff_core::geometry::Rect::new(
+                    0.0, 0.0, 200.0, 120.0,
+                )));
+            }
+            path => {
+                let path = std::path::PathBuf::from(path);
+                if let Some(image) = capture::load(&path) {
+                    let (w, h) = capture::pixel_size(&image);
+                    let points = objc2_foundation::NSSize::new(w as f64 / 2.0, h as f64 / 2.0);
+                    crate::floating::float(self.mtm, image, points, path);
+                }
+            }
+        }
+    }
+
+    fn slot(&self, mode: Mode) -> Option<&GlobalShortcut> {
+        self.shortcuts
+            .iter()
+            .find(|(m, _)| *m == mode)
+            .map(|(_, s)| s)
+    }
+
+    pub fn shortcut(&self, mode: Mode) -> Option<Shortcut> {
+        self.slot(mode).and_then(GlobalShortcut::current)
+    }
+
+    /// Le domaine partagé a changé : raccourcis modifiés dans OFA, icône
+    /// regroupée, apparence imposée.
+    fn toolbox_changed(&self) {
+        let mut changed = false;
+        for (mode, shortcut) in &self.shortcuts {
+            if let Some(new) = shortcut.sync_from_registry() {
+                prefs::set_shortcut(*mode, new.as_ref());
+                changed = true;
+            }
+        }
+        self.icon
+            .set_visible(toolbox::icon_visible(BUNDLE_ID).unwrap_or(true));
+        appearance::apply(self.mtm, appearance::effective());
+        // Apparence ou accent imposés (ou rendus) par OFA : contrôles à griser.
+        let look = (appearance::shared(), accent::shared());
+        if self.shared_look.replace(look.clone()) != look {
+            changed = true;
+        }
+        if changed {
+            self.refresh_settings();
+        }
+    }
+
+    // --- Modes ----------------------------------------------------------------------
+
+    /// Un mode lancé (raccourci, menu, barre, URL).
+    pub fn run_mode(&self, mode: Mode) {
+        tracing::info!(mode = mode.id(), "mode");
+        if mode == Mode::Bar {
+            let shortcuts: Vec<(Mode, Option<Shortcut>)> =
+                Mode::ALL.iter().map(|m| (*m, self.shortcut(*m))).collect();
+            self.bar.toggle(&shortcuts);
+            return;
+        }
+        self.bar.dismiss();
+        if matches!(
+            mode,
+            Mode::Area | Mode::Window | Mode::Screen | Mode::Text | Mode::Measure
+        ) {
+            self.color_panel.dismiss();
+            if !self.ensure_permission() {
+                return;
+            }
+            self.capture_mode.set(mode);
+            self.purpose.set(match mode {
+                Mode::Text => Purpose::Text,
+                Mode::Measure => Purpose::Freeze,
+                _ => Purpose::Shot,
+            });
+            match mode {
+                Mode::Area | Mode::Text => self.start_area(),
+                Mode::Window => self.start_window(),
+                _ => self.capture_screen(),
+            }
+            return;
+        }
+        if mode == Mode::Color {
+            self.color_panel.dismiss();
+            picker::pick(|picked| with(|a| a.color_picked(picked)));
+            return;
+        }
+        if mode == Mode::Last
+            && let Err(message) = crate::editor::open_last(self.mtm)
+        {
+            self.toast.show(&format!("Dernière capture : {message}"));
+        }
+    }
+
+    /// Barre : un clic sur une icône lance le mode (ou le sélectionne seulement,
+    /// selon le réglage `barClickLaunches`).
+    pub fn select_bar_mode(&self, mode: Mode) {
+        self.bar.select(mode);
+        if prefs::bar_click_launches() {
+            self.run_mode(mode);
+        }
+    }
+
+    pub fn move_bar_selection(&self, step: isize) {
+        self.bar.move_selection(step);
+    }
+
+    /// Barre : « Capturer » ou ↩ lance le mode sélectionné.
+    pub fn capture_from_bar(&self) {
+        self.run_mode(self.bar.selected());
+    }
+
+    /// Taille de la barre de capture : Fine, Standard ou XL.
+    pub fn set_bar_size(&self, size: nff_core::BarSize) {
+        prefs::set_bar_size(size);
+        let shortcuts: Vec<(Mode, Option<Shortcut>)> =
+            Mode::ALL.iter().map(|m| (*m, self.shortcut(*m))).collect();
+        self.bar.set_size(size, &shortcuts);
+        tracing::info!(taille = size.code(), "taille de la barre");
+        self.refresh_settings();
+    }
+
+    /// Bouton de fermeture de la barre.
+    pub fn run_mode_close_bar(&self) {
+        self.bar.dismiss();
+    }
+
+    // --- Pipette ---------------------------------------------------------------------
+
+    fn color_space() -> nff_core::color::Space {
+        if prefs::keep_p3() {
+            nff_core::color::Space::DisplayP3
+        } else {
+            nff_core::color::Space::Srgb
+        }
+    }
+
+    /// Couleur prélevée : le format par défaut est copié, elle rejoint
+    /// l'historique, et le panneau des formats s'ouvre (si réglé).
+    fn color_picked(&self, picked: Option<Picked>) {
+        let Some(picked) = picked else {
+            tracing::info!("pipette annulée");
+            return;
+        };
+        let mut history = prefs::color_history();
+        nff_core::color::push_history(&mut history, &picked.srgb.hex());
+        prefs::set_color_history(&history);
+        self.copy_color(picked, prefs::color_format());
+        if prefs::show_color_panel() {
+            self.color_panel
+                .show(picked, Self::color_space(), prefs::color_format(), &history);
+        }
+    }
+
+    /// Copie `picked` dans le format demandé et le dit.
+    fn copy_color(&self, picked: Picked, format: nff_core::color::Format) {
+        let space = Self::color_space();
+        let rgb = match space {
+            nff_core::color::Space::Srgb => picked.srgb,
+            nff_core::color::Space::DisplayP3 => picked.p3,
+        };
+        let text = rgb.format(format, space);
+        copy_text(&text);
+        // Jamais la couleur dans les logs : seulement le format.
+        tracing::info!(format = format.code(), "couleur copiée");
+        self.toast.show(&format!("{text} copié"));
+    }
+
+    /// « Copier » d'un format dans le panneau.
+    pub fn copy_color_format(&self, format: nff_core::color::Format) {
+        if let Some(picked) = self.color_panel.current() {
+            self.copy_color(picked, format);
+        }
+    }
+
+    /// Une pastille « Récentes » : la couleur revient dans le panneau, copiée.
+    pub fn show_recent_color(&self, index: usize) {
+        let history = prefs::color_history();
+        let Some(picked) = history.get(index).and_then(|hex| picker::from_hex(hex)) else {
+            return;
+        };
+        self.copy_color(picked, prefs::color_format());
+        self.color_panel
+            .show(picked, Self::color_space(), prefs::color_format(), &history);
+    }
+
+    pub fn close_color_panel(&self) {
+        self.color_panel.dismiss();
+    }
+
+    pub fn set_color_format(&self, format: nff_core::color::Format) {
+        prefs::set_color_format(format);
+        self.refresh_settings();
+    }
+
+    pub fn set_keep_p3(&self, on: bool) {
+        prefs::set_keep_p3(on);
+        self.refresh_settings();
+    }
+
+    pub fn set_show_color_panel(&self, on: bool) {
+        prefs::set_show_color_panel(on);
+    }
+
+    pub fn clear_color_history(&self) {
+        prefs::set_color_history(&[]);
+        tracing::info!("historique des couleurs effacé");
+        self.refresh_settings();
+    }
+
+    // --- Sortie (menu Options de la barre, onglet Enregistrement) -----------------
+
+    pub fn set_save_folder(&self, folder: SaveFolder) {
+        prefs::set_save_folder(&folder);
+        tracing::info!(dossier = %folder.label(), "dossier d'enregistrement");
+        self.refresh_settings();
+    }
+
+    pub fn choose_other_folder(&self) {
+        self.bar.dismiss();
+        if let Some(path) = dialogs::choose_folder(self.mtm, "Choisir") {
+            self.set_save_folder(SaveFolder::Custom(path));
+        }
+    }
+
+    pub fn set_after_capture(&self, after: AfterCapture) {
+        prefs::set_after_capture(after);
+        tracing::info!(après = after.code(), "après la capture");
+        self.refresh_settings();
+    }
+
+    /// « Partager vers ▸ » : le service retenu, et la sortie qui l'utilise.
+    pub fn set_share_service(&self, title: &str) {
+        prefs::set_share_service(title);
+        self.set_after_capture(AfterCapture::Share);
+    }
+
+    // --- Réglages -------------------------------------------------------------------
+
+    fn settings_state(&self) -> SettingsState {
+        SettingsState {
+            login: login_item::status(),
+            icon_visible: toolbox::icon_visible(BUNDLE_ID).unwrap_or(true),
+            shortcuts: Mode::ALL.iter().map(|m| (*m, self.shortcut(*m))).collect(),
+            messages: self.messages.borrow().clone(),
+            save_folder: prefs::save_folder(),
+            after_capture: prefs::after_capture(),
+            share_service: prefs::share_service(),
+            bar_size: prefs::bar_size(),
+            bar_click_launches: prefs::bar_click_launches(),
+            thumbnail_timeout: prefs::thumbnail_timeout(),
+            file_template: prefs::file_template(),
+            export_scale: prefs::export_scale(),
+            convert_srgb: prefs::convert_srgb(),
+            hide_desktop_icons: prefs::hide_desktop_icons(),
+            thumbnail_corner: prefs::thumbnail_corner(),
+            capture_sound: prefs::capture_sound(),
+            retention: prefs::retention(),
+            history_count: crate::history::count(),
+            pinned_count: crate::history::pinned_count(),
+            float_opacity: prefs::float_opacity(),
+            floats_in_captures: prefs::floats_in_captures(),
+            wheel_zoom_key: prefs::wheel_zoom_key(),
+            color_format: prefs::color_format(),
+            keep_p3: prefs::keep_p3(),
+            show_color_panel: prefs::show_color_panel(),
+            color_history_len: prefs::color_history().len(),
+            measure_unit: prefs::measure_unit(),
+            measure_format: prefs::measure_format(),
+            edge_tolerance: prefs::edge_tolerance(),
+        }
+    }
+
+    pub fn open_settings(&self) {
+        self.bar.dismiss();
+        let state = self.settings_state();
+        let mut window = self.settings_window.borrow_mut();
+        match window.as_ref() {
+            None => *window = Some(settings::window(self.mtm, &self.settings_target, &state)),
+            Some(ui) => ui.refresh(self.mtm, &self.settings_target, &state),
+        }
+        if let Some(ui) = window.as_ref() {
+            ui.show(self.mtm);
+        }
+    }
+
+    /// Reconstruit les Réglages, après coup (le contrôle qui a déclenché le
+    /// changement est peut-être dans la page remplacée).
+    fn refresh_settings(&self) {
+        if self.settings_window.borrow().is_none() {
+            return;
+        }
+        system::on_main_thread(|| {
+            with(|a| {
+                let state = a.settings_state();
+                if let Some(ui) = a.settings_window.borrow().as_ref() {
+                    ui.refresh(a.mtm, &a.settings_target, &state);
+                }
+            })
+        });
+    }
+
+    pub fn set_appearance(&self, choice: Appearance) {
+        appearance::save(choice);
+        appearance::apply(self.mtm, appearance::effective());
+    }
+
+    pub fn set_accent(&self, choice: Accent) {
+        accent::save(&choice);
+        tracing::info!(accent = %choice.code(), "accentuation");
+        self.refresh_settings();
+    }
+
+    pub fn set_icon_visible(&self, visible: bool) {
+        toolbox::set_icon_visible(BUNDLE_ID, visible);
+        self.icon.set_visible(visible);
+    }
+
+    pub fn set_launch_at_login(&self, on: bool) {
+        if let Err(code) = login_item::set_enabled(on) {
+            tracing::warn!(code, on, "lancement à l'ouverture de session refusé");
+        }
+        if login_item::status() == login_item::LoginItem::RequiresApproval {
+            login_item::open_system_settings();
+        }
+        self.refresh_settings();
+    }
+
+    // --- Raccourcis -----------------------------------------------------------------
+
+    pub fn suspend_shortcut(&self, mode: Mode) {
+        if let Some(slot) = self.slot(mode) {
+            slot.suspend();
+        }
+    }
+
+    pub fn resume_shortcut(&self, mode: Mode) {
+        if let Some(slot) = self.slot(mode) {
+            slot.resume();
+        }
+    }
+
+    /// Nouveau raccourci d'un mode (`None` : aucun). Refusé s'il est pris par un
+    /// autre outil (même arrêté), un autre mode de NFF ou une autre app.
+    pub fn change_shortcut(&self, mode: Mode, new: Option<Shortcut>) {
+        let Some(slot) = self.slot(mode) else { return };
+        match slot.change(new.clone()) {
+            Ok(()) => {
+                prefs::set_shortcut(mode, new.as_ref());
+                self.messages.borrow_mut().remove(mode.id());
+            }
+            Err(refusal) => {
+                let kept = slot
+                    .current()
+                    .map_or("Aucun raccourci n'est défini.".to_owned(), |s| {
+                        format!("{s} est conservé.")
+                    });
+                if let Some(shortcut) = &new {
+                    self.messages
+                        .borrow_mut()
+                        .insert(mode.id(), format!("{} {kept}", refusal.message(shortcut)));
+                }
+                tracing::warn!(mode = mode.id(), ?refusal, "raccourci refusé");
+            }
+        }
+        self.refresh_settings();
+    }
+
+    /// Rétablit le raccourci par défaut d'un mode.
+    pub fn reset_shortcut(&self, mode: Mode) {
+        self.change_shortcut(mode, Some(prefs::default_shortcut(mode)));
+    }
+
+    // --- Menu -----------------------------------------------------------------------
+
+    pub fn fill_menu(&self) {
+        let shortcuts: Vec<(Mode, Option<Shortcut>)> =
+            Mode::ALL.iter().map(|m| (*m, self.shortcut(*m))).collect();
+        menu::fill(self.mtm, &self.menu, &shortcuts);
+    }
+}
+
+/// Met `text` dans le presse-papiers (NFP le retrouvera dans son historique).
+fn copy_text(text: &str) {
+    let pasteboard = objc2_app_kit::NSPasteboard::generalPasteboard();
+    pasteboard.clearContents();
+    // SAFETY: type de presse-papiers fourni par AppKit.
+    unsafe {
+        pasteboard.setString_forType(
+            &objc2_foundation::NSString::from_str(text),
+            objc2_app_kit::NSPasteboardTypeString,
+        )
+    };
+}
+
+// --- Captures (J3) ------------------------------------------------------------------
+
+/// Ce que fait le calque.
+enum Selecting {
+    None,
+    /// Zone : point de départ du glisser, s'il a commencé.
+    Area {
+        start: Option<(f64, f64)>,
+    },
+    /// Fenêtre : celles à l'écran, et celle survolée.
+    Window {
+        windows: Vec<WindowInfo>,
+        hover: Option<usize>,
+    },
+}
+
+/// À quoi sert une capture.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Purpose {
+    /// Une image : vignette, copie, enregistrement…
+    Shot,
+    /// Du texte reconnu (⌃⇧T).
+    Text,
+    /// L'écran figé pour la mesure (⌃⌥M).
+    Freeze,
+}
+
+/// Ce qu'il reste à capturer une fois le calque retiré de l'écran.
+#[derive(Clone, Copy)]
+enum Pending {
+    Rect(nff_core::geometry::Rect),
+    Window { id: u32, shadow: bool },
+}
+
+/// La dernière capture : image, taille en points, PNG temporaire, et où elle a
+/// été enregistrée (une seule fois).
+struct CurrentShot {
+    image: objc2_core_foundation::CFRetained<objc2_core_graphics::CGImage>,
+    points: objc2_foundation::NSSize,
+    temp: std::path::PathBuf,
+    saved: Option<std::path::PathBuf>,
+    /// Son numéro dans l'historique (s'il n'est pas coupé).
+    history: Option<i64>,
+}
+
+/// Le calque retire ses fenêtres ; on laisse l'écran se redessiner avant de capturer.
+const SETTLE_SECONDS: f64 = 0.05;
+
+fn main_height(mtm: MainThreadMarker) -> f64 {
+    objc2_app_kit::NSScreen::screens(mtm)
+        .iter()
+        .next()
+        .map_or(0.0, |s| s.frame().size.height)
+}
+
+fn to_rect(r: objc2_foundation::NSRect) -> nff_core::geometry::Rect {
+    nff_core::geometry::Rect::new(r.origin.x, r.origin.y, r.size.width, r.size.height)
+}
+
+fn to_ns(r: nff_core::geometry::Rect) -> objc2_foundation::NSRect {
+    objc2_foundation::NSRect::new(
+        objc2_foundation::NSPoint::new(r.x, r.y),
+        objc2_foundation::NSSize::new(r.width, r.height),
+    )
+}
+
+/// Date et heure locales, pour le nom du fichier.
+fn now_parts() -> ((i32, u32, u32), (u32, u32, u32)) {
+    use objc2_foundation::{NSCalendar, NSCalendarUnit, NSDate};
+    let calendar = NSCalendar::currentCalendar();
+    let date = NSDate::now();
+    let part = |unit| calendar.component_fromDate(unit, &date) as u32;
+    (
+        (
+            part(NSCalendarUnit::Year) as i32,
+            part(NSCalendarUnit::Month),
+            part(NSCalendarUnit::Day),
+        ),
+        (
+            part(NSCalendarUnit::Hour),
+            part(NSCalendarUnit::Minute),
+            part(NSCalendarUnit::Second),
+        ),
+    )
+}
+
+/// Dossier des PNG temporaires (vignette, glisser-déposer, partage).
+fn temp_dir() -> std::path::PathBuf {
+    let home = std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_default();
+    home.join("Library/Caches").join(BUNDLE_ID).join("shots")
+}
+
+/// `dossier/nom.png`, ou `nom (2).png` s'il existe déjà.
+fn unique_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
+    let path = dir.join(name);
+    if !path.exists() {
+        return path;
+    }
+    let stem = name.trim_end_matches(".png");
+    (2..)
+        .map(|n| dir.join(format!("{stem} ({n}).png")))
+        .find(|p| !p.exists())
+        .unwrap_or(path)
+}
+
+impl App {
+    /// Permission « Enregistrement de l'écran » : on explique avant l'invite de macOS.
+    fn ensure_permission(&self) -> bool {
+        if capture::has_permission() {
+            return true;
+        }
+        if dialogs::confirm(
+            self.mtm,
+            "NFF a besoin d'enregistrer l'écran",
+            "Pour capturer une zone, une fenêtre ou l'écran, macOS demande la permission « Enregistrement de l'écran ». Rien ne quitte le Mac : les captures restent dans vos dossiers. Une fois NFF autorisé dans Réglages Système, relancez la capture.",
+            "Autoriser…",
+            false,
+        ) && !capture::request_permission()
+        {
+            system::open_url(
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
+            );
+        }
+        false
+    }
+
+    fn start_area(&self) {
+        *self.selecting.borrow_mut() = Selecting::Area { start: None };
+        self.overlay.show(|event| with(|a| a.overlay_event(event)));
+        self.overlay.set_selection(None, None);
+    }
+
+    fn start_window(&self) {
+        let windows = windows::on_screen(main_height(self.mtm));
+        *self.selecting.borrow_mut() = Selecting::Window {
+            windows,
+            hover: None,
+        };
+        self.overlay.show(|event| with(|a| a.overlay_event(event)));
+        let mouse = objc2_app_kit::NSEvent::mouseLocation();
+        self.overlay_event(toolbox_kit::screen_overlay::OverlayEvent::Moved(mouse));
+    }
+
+    /// Plein écran : l'écran sous le pointeur, tout de suite.
+    fn capture_screen(&self) {
+        let Some(screen) = toolbox_kit::floating_panel::screen_under_mouse(self.mtm) else {
+            return;
+        };
+        self.schedule_capture(Pending::Rect(to_rect(screen.frame())));
+    }
+
+    /// Le calque a disparu (ou la barre) : on capture après un instant.
+    fn schedule_capture(&self, pending: Pending) {
+        self.pending.set(Some(pending));
+        *self.capture_timer.borrow_mut() = Some(system::after(SETTLE_SECONDS, || {
+            with(|a| match a.pending.take() {
+                // La mesure et le texte gardent l'écran tel quel.
+                Some(Pending::Rect(rect))
+                    if prefs::hide_desktop_icons() && a.purpose.get() == Purpose::Shot =>
+                {
+                    capture::capture_rect_without_icons(rect, main_height(a.mtm));
+                }
+                Some(Pending::Rect(rect)) => capture::capture_rect(rect, main_height(a.mtm)),
+                Some(Pending::Window { id, shadow }) => capture::capture_window(id, shadow),
+                None => {}
+            })
+        }));
+    }
+
+    fn cancel_selection(&self) {
+        *self.selecting.borrow_mut() = Selecting::None;
+        self.purpose.set(Purpose::Shot);
+        self.overlay.hide();
+        tracing::info!("capture annulée");
+    }
+
+    /// Souris et clavier sur le calque.
+    fn overlay_event(&self, event: toolbox_kit::screen_overlay::OverlayEvent) {
+        use toolbox_kit::screen_overlay::OverlayEvent as E;
+        if let E::Key(53, _) = event {
+            self.cancel_selection();
+            return;
+        }
+        let mut finish: Option<Pending> = None;
+        {
+            let mut selecting = self.selecting.borrow_mut();
+            match &mut *selecting {
+                Selecting::None => {}
+                Selecting::Area { start } => match event {
+                    E::Down(p) => *start = Some((p.x, p.y)),
+                    E::Dragged(p) | E::Up(p) => {
+                        let Some(origin) = *start else { return };
+                        // Une zone ne déborde jamais d'un écran à l'autre.
+                        let mut rect = nff_core::geometry::Rect::from_drag(origin, (p.x, p.y));
+                        if let Some(screen) = objc2_app_kit::NSScreen::screens(self.mtm)
+                            .iter()
+                            .find(|s| to_rect(s.frame()).contains(origin))
+                        {
+                            rect = rect.clamped(&to_rect(screen.frame()));
+                        }
+                        if matches!(event, E::Up(_)) {
+                            if rect.is_tiny() {
+                                // Un simple clic : on recommence.
+                                *start = None;
+                                self.overlay.set_selection(None, None);
+                            } else {
+                                finish = Some(Pending::Rect(rect));
+                            }
+                        } else {
+                            self.overlay
+                                .set_selection(Some(to_ns(rect)), Some(&rect.size_label()));
+                        }
+                    }
+                    _ => {}
+                },
+                Selecting::Window { windows, hover } => match event {
+                    E::Moved(p) | E::Dragged(p) => {
+                        let found = windows.iter().position(|w| w.rect.contains((p.x, p.y)));
+                        if found != *hover {
+                            *hover = found;
+                            let rect = found.map(|i| windows[i].rect);
+                            self.overlay.set_selection(
+                                rect.map(to_ns),
+                                rect.map(|r| r.size_label()).as_deref(),
+                            );
+                        }
+                    }
+                    E::Up(_) => {
+                        if let Some(window) = hover.and_then(|i| windows.get(i)) {
+                            // ⌥ au clic : sans l'ombre (comme macOS).
+                            let option = objc2_app_kit::NSEvent::modifierFlags_class()
+                                .contains(objc2_app_kit::NSEventModifierFlags::Option);
+                            finish = Some(Pending::Window {
+                                id: window.id,
+                                shadow: !option,
+                            });
+                        }
+                    }
+                    _ => {}
+                },
+            }
+        }
+        if let Some(pending) = finish {
+            *self.selecting.borrow_mut() = Selecting::None;
+            self.overlay.hide();
+            self.schedule_capture(pending);
+        }
+    }
+
+    /// Résultat d'une capture (fil principal).
+    fn capture_done(&self, result: Result<Shot, String>) {
+        let mut shot = match result {
+            Ok(shot) => shot,
+            Err(message) => {
+                tracing::warn!(%message, "capture impossible");
+                self.toast.show(&format!("Capture impossible : {message}"));
+                return;
+            }
+        };
+        let (width, height) = capture::pixel_size(&shot.image);
+        // Jamais l'image dans les logs : sa taille et le temps seulement.
+        tracing::info!(
+            ms = shot.elapsed_ms,
+            largeur = width,
+            hauteur = height,
+            "capture"
+        );
+        match self.purpose.replace(Purpose::Shot) {
+            Purpose::Shot => {}
+            Purpose::Text => {
+                self.toast.show("Lecture du texte…");
+                crate::ocr::recognize(&shot.image);
+                return;
+            }
+            Purpose::Freeze => {
+                self.start_measure(&shot);
+                return;
+            }
+        }
+        if let Some(sound) = prefs::capture_sound() {
+            toolbox_kit::sounds::play(&sound);
+        }
+        // Résolution et espace de couleur choisis : la même image partout ensuite.
+        if let Some(image) = capture::prepared(
+            &shot.image,
+            shot.points,
+            prefs::export_scale(),
+            prefs::convert_srgb(),
+        ) {
+            shot.image = image;
+        }
+        let Some(png) = capture::png(&shot.image) else {
+            self.toast.show("Capture impossible : image illisible");
+            return;
+        };
+        let ((y, m, d), (hh, mm, ss)) = now_parts();
+        let name = nff_core::geometry::file_name(&prefs::file_template(), (y, m, d), (hh, mm, ss));
+        let name = crate::history::free_name(&name);
+        let dir = temp_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        let temp = dir.join(&name);
+        if let Err(error) = std::fs::write(&temp, png.to_vec()) {
+            tracing::warn!(%error, "PNG temporaire non écrit");
+        }
+        let history = crate::history::add(
+            &temp,
+            self.capture_mode.get(),
+            capture::pixel_size(&shot.image),
+            shot.points,
+        );
+        self.thumbnail.dismiss();
+        let ns_image = capture::ns_image(&shot);
+        *self.shot.borrow_mut() = Some(CurrentShot {
+            image: shot.image,
+            points: shot.points,
+            temp: temp.clone(),
+            saved: None,
+            history,
+        });
+        match prefs::after_capture() {
+            AfterCapture::Copy => {
+                self.copy_shot();
+                *self.shot.borrow_mut() = None;
+            }
+            AfterCapture::Save => {
+                self.save_shot();
+                *self.shot.borrow_mut() = None;
+            }
+            AfterCapture::Share => self.share_shot(),
+            AfterCapture::Editor => {
+                self.open_editor();
+                *self.shot.borrow_mut() = None;
+            }
+            AfterCapture::Pin => {
+                self.pin_shot();
+                *self.shot.borrow_mut() = None;
+            }
+            AfterCapture::Float => {
+                self.float_shot();
+                *self.shot.borrow_mut() = None;
+            }
+            AfterCapture::Thumbnail => self.show_thumbnail(&ns_image, &temp),
+        }
+    }
+
+    fn show_thumbnail(&self, image: &objc2_app_kit::NSImage, temp: &std::path::Path) {
+        let points = self
+            .shot
+            .borrow()
+            .as_ref()
+            .map(|s| s.points)
+            .unwrap_or_default();
+        self.thumbnail.show(image, points, &temp.to_string_lossy());
+        self.arm_thumbnail_timer(prefs::thumbnail_timeout() as f64);
+    }
+
+    fn arm_thumbnail_timer(&self, seconds: f64) {
+        *self.thumb_timer.borrow_mut() =
+            (seconds > 0.0).then(|| system::after(seconds, || with(App::thumbnail_timeout)));
+    }
+
+    /// La vignette s'en va seule : comme macOS, la capture est alors enregistrée.
+    fn thumbnail_timeout(&self) {
+        if self.thumbnail.mouse_inside() {
+            self.arm_thumbnail_timer(2.0);
+            return;
+        }
+        self.save_shot();
+        self.close_thumbnail();
+    }
+
+    fn close_thumbnail(&self) {
+        self.thumbnail.dismiss();
+        self.thumb_timer.borrow_mut().take();
+        *self.shot.borrow_mut() = None;
+    }
+
+    fn copy_shot(&self) {
+        let shot = self.shot.borrow();
+        let Some(shot) = shot.as_ref() else { return };
+        self.copy_image(&shot.image, shot.points);
+    }
+
+    /// Image dans le presse-papiers (NFP la garde dans son historique).
+    pub fn copy_image(
+        &self,
+        image: &objc2_core_graphics::CGImage,
+        points: objc2_foundation::NSSize,
+    ) {
+        let image = objc2_app_kit::NSImage::initWithCGImage_size(
+            <objc2_app_kit::NSImage as objc2::AnyThread>::alloc(),
+            image,
+            points,
+        );
+        let pasteboard = objc2_app_kit::NSPasteboard::generalPasteboard();
+        pasteboard.clearContents();
+        let object: &objc2::runtime::ProtocolObject<dyn objc2_app_kit::NSPasteboardWriting> =
+            objc2::runtime::ProtocolObject::from_ref(&*image);
+        pasteboard.writeObjects(&objc2_foundation::NSArray::from_slice(&[object]));
+        self.toast.show("Capture copiée");
+    }
+
+    /// Épingle la capture dans l'historique (même s'il est coupé).
+    fn pin_shot(&self) {
+        let shot = self.shot.borrow();
+        let Some(shot) = shot.as_ref() else { return };
+        let id = shot.history.or_else(|| {
+            crate::history::insert(
+                &shot.temp,
+                self.capture_mode.get(),
+                capture::pixel_size(&shot.image),
+                shot.points,
+            )
+        });
+        match id {
+            Some(id) => {
+                crate::history::set_pinned(id, true);
+                self.toast.show("Épinglée dans l'historique");
+            }
+            None => self
+                .toast
+                .show("Épinglage impossible : historique indisponible"),
+        }
+    }
+
+    fn float_shot(&self) {
+        let shot = self.shot.borrow();
+        let Some(shot) = shot.as_ref() else { return };
+        crate::floating::float(self.mtm, shot.image.clone(), shot.points, shot.temp.clone());
+    }
+
+    pub fn thumbnail_pin(&self) {
+        self.pin_shot();
+        self.close_thumbnail();
+    }
+
+    /// Enregistre la capture dans le dossier choisi (une seule fois).
+    fn save_shot(&self) {
+        let mut shot = self.shot.borrow_mut();
+        let Some(shot) = shot.as_mut() else { return };
+        if shot.saved.is_some() {
+            return;
+        }
+        if let Some(dest) = self.save_capture_file(&shot.temp) {
+            if let Some(id) = shot.history {
+                crate::history::set_saved(id, &dest);
+            }
+            shot.saved = Some(dest);
+        }
+    }
+
+    /// Copie un PNG dans le dossier d'enregistrement, et le dit.
+    pub fn save_capture_file(&self, png: &std::path::Path) -> Option<std::path::PathBuf> {
+        let home = std::env::var("HOME").unwrap_or_default();
+        let folder = std::path::PathBuf::from(prefs::save_folder().path(&home));
+        if let Err(error) = std::fs::create_dir_all(&folder) {
+            tracing::warn!(%error, "dossier d'enregistrement inaccessible");
+            self.toast
+                .show("Enregistrement impossible : dossier inaccessible");
+            return None;
+        }
+        let name = png
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "NFF.png".to_owned());
+        let dest = unique_path(&folder, &name);
+        match std::fs::copy(png, &dest) {
+            Ok(_) => {
+                tracing::info!("capture enregistrée");
+                self.toast.show(&format!(
+                    "Enregistrée dans {}",
+                    prefs::save_folder().label()
+                ));
+                Some(dest)
+            }
+            Err(error) => {
+                tracing::warn!(%error, "capture non enregistrée");
+                self.toast.show("Enregistrement impossible");
+                None
+            }
+        }
+    }
+
+    /// Partage vers le service choisi dans la barre (AirDrop, Mail…).
+    fn share_shot(&self) {
+        let Some(temp) = self.shot.borrow().as_ref().map(|s| s.temp.clone()) else {
+            return;
+        };
+        let url = objc2_foundation::NSURL::fileURLWithPath(&objc2_foundation::NSString::from_str(
+            &temp.to_string_lossy(),
+        ));
+        let items =
+            objc2_foundation::NSArray::from_slice(&[AsRef::<objc2::runtime::AnyObject>::as_ref(
+                &*url,
+            )]);
+        let wanted = prefs::share_service();
+        // SAFETY: une URL de fichier est un élément de partage valide.
+        #[allow(deprecated)]
+        let services = unsafe { objc2_app_kit::NSSharingService::sharingServicesForItems(&items) };
+        let service = services
+            .iter()
+            .find(|s| Some(s.title().to_string()) == wanted)
+            .or_else(|| services.iter().next());
+        match service {
+            // SAFETY: le service accepte ces éléments (il vient de les annoncer).
+            Some(service) => unsafe { service.performWithItems(&items) },
+            None => self.toast.show("Aucun service de partage disponible"),
+        }
+        *self.shot.borrow_mut() = None;
+    }
+
+    /// Ouvre l'éditeur d'annotations sur la capture en cours.
+    fn open_editor(&self) {
+        let shot = self.shot.borrow();
+        let Some(shot) = shot.as_ref() else { return };
+        if let Err(message) =
+            crate::editor::open_shot(self.mtm, &shot.image, shot.points, &shot.temp)
+        {
+            tracing::warn!(%message, "éditeur non ouvert");
+            self.toast
+                .show(&format!("Éditeur indisponible : {message}"));
+        }
+    }
+
+    pub fn thumbnail_annotate(&self) {
+        self.thumb_timer.borrow_mut().take();
+        self.open_editor();
+        self.close_thumbnail();
+    }
+
+    /// Message bref (éditeur).
+    pub fn notify(&self, text: &str) {
+        self.toast.show(text);
+    }
+
+    /// Enregistre un PNG (image annotée) dans le dossier choisi.
+    pub fn save_png(&self, png: &[u8], name: &str) {
+        let home = std::env::var("HOME").unwrap_or_default();
+        let folder = std::path::PathBuf::from(prefs::save_folder().path(&home));
+        let dest = unique_path(&folder, name);
+        match std::fs::create_dir_all(&folder).and_then(|()| std::fs::write(&dest, png)) {
+            Ok(()) => {
+                tracing::info!("image annotée enregistrée");
+                self.toast.show(&format!(
+                    "Enregistrée dans {}",
+                    prefs::save_folder().label()
+                ));
+            }
+            Err(error) => {
+                tracing::warn!(%error, "image annotée non enregistrée");
+                self.toast.show("Enregistrement impossible");
+            }
+        }
+    }
+
+    pub fn thumbnail_copy(&self) {
+        self.copy_shot();
+        self.close_thumbnail();
+    }
+
+    pub fn thumbnail_save(&self) {
+        self.save_shot();
+        self.close_thumbnail();
+    }
+
+    pub fn thumbnail_delete(&self) {
+        if let Some(shot) = self.shot.borrow().as_ref() {
+            let _ = std::fs::remove_file(&shot.temp);
+            if let Some(id) = shot.history {
+                crate::history::remove(id);
+            }
+        }
+        self.toast.show("Capture supprimée");
+        self.close_thumbnail();
+    }
+
+    /// Glissée vers une autre app : la vignette a fait son travail.
+    pub fn thumbnail_dragged(&self) {
+        self.close_thumbnail();
+    }
+}
+
+// --- Historique, premier plan et couleurs (J6) -------------------------------------------
+
+impl App {
+    pub fn open_history(&self) {
+        self.bar.dismiss();
+        crate::history::open(self.mtm);
+    }
+
+    pub fn open_colors(&self) {
+        self.color_panel.dismiss();
+        crate::colors::open(self.mtm);
+    }
+
+    /// Ouvre l'éditeur sur un PNG de NFF (historique, premier plan).
+    pub fn annotate_file(&self, png: &std::path::Path, points: objc2_foundation::NSSize) {
+        if let Err(message) = crate::editor::open_capture(self.mtm, png, points) {
+            tracing::warn!(%message, "éditeur non ouvert");
+            self.toast
+                .show(&format!("Éditeur indisponible : {message}"));
+        }
+    }
+
+    pub fn annotate_capture(
+        &self,
+        entry: &nff_core::history::Entry,
+        png: Option<std::path::PathBuf>,
+    ) {
+        match png {
+            Some(png) => self.annotate_file(
+                &png,
+                objc2_foundation::NSSize::new(entry.points.0, entry.points.1),
+            ),
+            None => self.toast.show("Image introuvable"),
+        }
+    }
+
+    /// L'image d'une capture de l'historique, ou un message si elle a disparu.
+    fn stored_image(
+        &self,
+        png: Option<&std::path::Path>,
+    ) -> Option<objc2_core_foundation::CFRetained<objc2_core_graphics::CGImage>> {
+        let image = png.and_then(capture::load);
+        if image.is_none() {
+            self.toast.show("Image introuvable");
+        }
+        image
+    }
+
+    pub fn copy_capture(&self, entry: &nff_core::history::Entry, png: Option<std::path::PathBuf>) {
+        if let Some(image) = self.stored_image(png.as_deref()) {
+            let points = objc2_foundation::NSSize::new(entry.points.0, entry.points.1);
+            self.copy_image(&image, points);
+        }
+    }
+
+    pub fn float_capture(&self, entry: &nff_core::history::Entry, png: Option<std::path::PathBuf>) {
+        let Some(png) = png else {
+            self.toast.show("Image introuvable");
+            return;
+        };
+        if let Some(image) = self.stored_image(Some(&png)) {
+            let points = objc2_foundation::NSSize::new(entry.points.0, entry.points.1);
+            crate::floating::float(self.mtm, image, points, png);
+        }
+    }
+
+    pub fn set_retention(&self, retention: nff_core::history::Retention) {
+        prefs::set_retention(retention);
+        crate::history::purge();
+        self.refresh_settings();
+    }
+
+    pub fn clear_history(&self) {
+        let pinned = crate::history::pinned_count();
+        let count = crate::history::count() - pinned;
+        if dialogs::confirm(
+            self.mtm,
+            "Vider l'historique des captures ?",
+            &format!(
+                "{count} captures iront à la Corbeille. Les captures épinglées ({pinned}) et les fichiers que vous avez enregistrés ne sont pas touchés."
+            ),
+            "Vider",
+            true,
+        ) {
+            crate::history::clear();
+            self.refresh_settings();
+        }
+    }
+
+    pub fn set_floats_in_captures(&self, on: bool) {
+        prefs::set_floats_in_captures(on);
+        crate::floating::refresh_sharing();
+    }
+
+    pub fn set_file_template(&self, template: &str) {
+        prefs::set_file_template(template);
+        self.refresh_settings();
+    }
+}
+
+// --- Texte (OCR) et mesure (J4) -----------------------------------------------------
+
+impl App {
+    /// Texte reconnu dans la zone : copié (jamais dans les logs).
+    fn text_recognized(&self, result: Result<String, String>) {
+        match result {
+            Ok(text) if !text.trim().is_empty() => {
+                let lines = text.lines().count();
+                copy_text(&text);
+                tracing::info!(lignes = lines, "texte copié");
+                let plural = if lines > 1 { "s" } else { "" };
+                self.toast
+                    .show(&format!("Texte copié ({lines} ligne{plural})"));
+            }
+            Ok(_) => self.toast.show("Aucun texte reconnu dans cette zone"),
+            Err(message) => {
+                tracing::warn!(%message, "reconnaissance impossible");
+                self.toast.show(&format!("Lecture impossible : {message}"));
+            }
+        }
+    }
+
+    /// Écran figé : le calque de mesure s'ouvre, sans voile.
+    fn start_measure(&self, shot: &Shot) {
+        let Some(screen) = toolbox_kit::floating_panel::screen_under_mouse(self.mtm) else {
+            return;
+        };
+        let Some(frozen) = crate::measure::Frozen::new(&shot.image, to_rect(screen.frame())) else {
+            self.toast.show("Mesure impossible : image illisible");
+            return;
+        };
+        *self.measuring.borrow_mut() = Some(crate::measure::Session::new(frozen));
+        self.overlay
+            .show_with(|event| with(|a| a.measure_event(event)), false);
+        let mouse = objc2_app_kit::NSEvent::mouseLocation();
+        self.measure_event(toolbox_kit::screen_overlay::OverlayEvent::Moved(mouse));
+    }
+
+    fn end_measure(&self) {
+        *self.measuring.borrow_mut() = None;
+        self.overlay.hide();
+    }
+
+    fn redraw_measure(&self) {
+        let session = self.measuring.borrow();
+        let Some(session) = session.as_ref() else {
+            return;
+        };
+        let (marks, guides) = session.marks(prefs::measure_unit());
+        self.overlay.set_marks(&marks, &guides);
+    }
+
+    /// Souris et clavier pendant la mesure.
+    fn measure_event(&self, event: toolbox_kit::screen_overlay::OverlayEvent) {
+        use toolbox_kit::screen_overlay::OverlayEvent as E;
+        const ESCAPE: u16 = 53;
+        const LEFT: u16 = 123;
+        const RIGHT: u16 = 124;
+        const DOWN: u16 = 125;
+        const UP: u16 = 126;
+        if let E::Key(ESCAPE, _) = event {
+            self.end_measure();
+            tracing::info!("mesure terminée");
+            return;
+        }
+        let shift = objc2_app_kit::NSEvent::modifierFlags_class()
+            .contains(objc2_app_kit::NSEventModifierFlags::Shift);
+        let tolerance = prefs::edge_tolerance();
+        let mut copy = false;
+        {
+            let mut session = self.measuring.borrow_mut();
+            let Some(session) = session.as_mut() else {
+                return;
+            };
+            match event {
+                // Flèches : ajuster la mesure d'un pixel (⇧ : 10).
+                E::Key(key @ (LEFT | RIGHT | UP | DOWN), _) => {
+                    let step = if shift { 10 } else { 1 };
+                    if let Some(rect) = session.current.as_mut() {
+                        match key {
+                            LEFT => rect.width = rect.width.saturating_sub(step).max(1),
+                            RIGHT => rect.width += step,
+                            UP => rect.height = rect.height.saturating_sub(step).max(1),
+                            _ => rect.height += step,
+                        }
+                    }
+                }
+                E::Moved(p) => {
+                    if shift {
+                        // ⇧ : le cadre actuel devient l'ancre, l'élément survolé l'autre.
+                        if session.anchor.is_none() {
+                            session.anchor = session.current;
+                        }
+                        session.other = session.frozen.element_at(p, tolerance);
+                    } else {
+                        session.anchor = None;
+                        session.other = None;
+                        session.current = session.frozen.element_at(p, tolerance);
+                    }
+                }
+                E::Down(p) => {
+                    session.drag_start = Some(p);
+                    session.dragged = false;
+                }
+                E::Dragged(p) => {
+                    let Some(start) = session.drag_start else {
+                        return;
+                    };
+                    let rect = nff_core::geometry::Rect::from_drag((start.x, start.y), (p.x, p.y));
+                    if !rect.is_tiny() {
+                        session.dragged = true;
+                        session.anchor = None;
+                        session.other = None;
+                        session.current = Some(session.frozen.rect_to_pixels(rect));
+                    }
+                }
+                E::Up(_) => {
+                    session.drag_start = None;
+                    // Un clic copie la mesure ; après un glisser, elle reste affichée
+                    // (flèches pour ajuster, clic pour copier).
+                    copy = !session.dragged;
+                    session.dragged = false;
+                }
+                E::Key(..) => {}
+            }
+        }
+        if copy {
+            let text = self
+                .measuring
+                .borrow()
+                .as_ref()
+                .and_then(|s| s.copy_text(prefs::measure_unit(), prefs::measure_format()));
+            if let Some(text) = text {
+                copy_text(&text);
+                tracing::info!("mesure copiée");
+                self.toast.show(&format!("{text} copié"));
+                self.end_measure();
+                return;
+            }
+        }
+        self.redraw_measure();
+    }
+
+    pub fn set_measure_unit(&self, unit: nff_core::measure::Unit) {
+        prefs::set_measure_unit(unit);
+        self.refresh_settings();
+    }
+
+    pub fn set_measure_format(&self, format: nff_core::measure::CopyFormat) {
+        prefs::set_measure_format(format);
+    }
+
+    pub fn set_edge_tolerance(&self, value: u8) {
+        prefs::set_edge_tolerance(value);
+        self.refresh_settings();
+    }
+}
+
+/// Un raccourci encore à sa valeur par défaut QWERTY alors que le clavier est
+/// autre (AZERTY…) : on le place sur la bonne touche, ici et dans le registre
+/// partagé. Un raccourci choisi par l'utilisateur n'est jamais touché.
+fn fix_layout_defaults() {
+    let combo = |s: &Shortcut| (s.key_code, s.modifiers);
+    for mode in Mode::ALL {
+        let spec = prefs::spec_shortcut(mode);
+        let local = prefs::default_shortcut(mode);
+        if combo(&spec) == combo(&local) {
+            continue;
+        }
+        if prefs::shortcut(mode).is_some_and(|s| combo(&s) == combo(&spec)) {
+            prefs::set_shortcut(mode, Some(&local));
+            tracing::info!(mode = mode.id(), "raccourci par défaut adapté au clavier");
+        }
+        if let Some(mut registration) = toolbox::registration(mode.id())
+            && registration
+                .shortcut
+                .as_deref()
+                .and_then(Shortcut::from_storage)
+                .is_some_and(|s| combo(&s) == combo(&spec))
+        {
+            registration.shortcut = Some(local.to_storage());
+            toolbox::register_shortcut(registration);
+        }
+    }
+}

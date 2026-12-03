@@ -1,0 +1,15 @@
+[package]
+name = "ofa-macos"
+version = "0.1.0"
+description = "Couche macOS d'OFA : barre des menus, détection et pilotage des outils"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ofa-core.workspace = true
+toolbox-kit.workspace = true
+objc2.workspace = true
+objc2-foundation.workspace = true
+objc2-app-kit.workspace = true
+tracing.workspace = true

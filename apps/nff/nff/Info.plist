@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>com.skstudio.nff</string>
+	<key>CFBundleName</key>
+	<string>NFF</string>
+	<key>CFBundleDisplayName</key>
+	<string>NFF</string>
+	<key>CFBundleExecutable</key>
+	<string>nff</string>
+	<key>CFBundleIconFile</key>
+	<string>NFF</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>__VERSION__</string>
+	<key>CFBundleVersion</key>
+	<string>__BUILD__</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>fr</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>26.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSAppSleepDisabled</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>© SKStudio</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.skstudio.nff</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>nff</string>
+			</array>
+		</dict>
+	</array>
+	<key>ToolboxModule</key>
+	<true/>
+	<key>ToolboxDisplayName</key>
+	<string>NFF</string>
+	<key>ToolboxFullName</key>
+	<string>Never Forget a Frame</string>
+	<key>ToolboxSummary</key>
+	<string>Captures d'écran annotées, pipette et mesure au pixel, au même endroit.</string>
+	<key>ToolboxActions</key>
+	<array>
+		<dict>
+			<key>Title</key>
+			<string>Barre de capture</string>
+			<key>URL</key>
+			<string>nff://bar</string>
+		</dict>
+		<dict>
+			<key>Group</key>
+			<string>Capturer</string>
+			<key>Title</key>
+			<string>Une zone</string>
+			<key>URL</key>
+			<string>nff://capture/area</string>
+		</dict>
+		<dict>
+			<key>Group</key>
+			<string>Capturer</string>
+			<key>Title</key>
+			<string>Une fenêtre</string>
+			<key>URL</key>
+			<string>nff://capture/window</string>
+		</dict>
+		<dict>
+			<key>Group</key>
+			<string>Capturer</string>
+			<key>Title</key>
+			<string>L'écran</string>
+			<key>URL</key>
+			<string>nff://capture/screen</string>
+		</dict>
+		<dict>
+			<key>Group</key>
+			<string>Capturer</string>
+			<key>Title</key>
+			<string>Du texte</string>
+			<key>URL</key>
+			<string>nff://ocr</string>
+		</dict>
+		<dict>
+			<key>Title</key>
+			<string>Pipette</string>
+			<key>URL</key>
+			<string>nff://color</string>
+		</dict>
+		<dict>
+			<key>Title</key>
+			<string>Mesurer</string>
+			<key>URL</key>
+			<string>nff://measure</string>
+		</dict>
+		<dict>
+			<key>Title</key>
+			<string>Historique</string>
+			<key>URL</key>
+			<string>nff://history</string>
+		</dict>
+		<dict>
+			<key>Title</key>
+			<string>Couleurs et contraste</string>
+			<key>URL</key>
+			<string>nff://colors</string>
+		</dict>
+	</array>
+</dict>
+</plist>

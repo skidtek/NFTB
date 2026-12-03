@@ -112,3 +112,51 @@ pub fn choose_folder(mtm: MainThreadMarker, prompt: &str) -> Option<String> {
     }
     Some(panel.URL()?.path()?.to_string())
 }
+
+/// Demande un texte court (nom…). `None` si annulé ou vide.
+pub fn prompt(
+    mtm: MainThreadMarker,
+    title: &str,
+    message: &str,
+    initial: &str,
+    action: &str,
+) -> Option<String> {
+    use objc2_app_kit::NSTextField;
+    use objc2_foundation::{NSPoint, NSRect, NSSize};
+    NSApplication::sharedApplication(mtm).activate();
+    let alert = NSAlert::new(mtm);
+    alert.setMessageText(&NSString::from_str(title));
+    alert.setInformativeText(&NSString::from_str(message));
+    alert.addButtonWithTitle(&NSString::from_str(action));
+    alert.addButtonWithTitle(&NSString::from_str("Annuler"));
+    let field = NSTextField::textFieldWithString(&NSString::from_str(initial), mtm);
+    field.setFrame(NSRect::new(NSPoint::ZERO, NSSize::new(260.0, 24.0)));
+    alert.setAccessoryView(Some(&field));
+    // Le champ a le clavier, son texte sélectionné.
+    alert.window().setInitialFirstResponder(Some(&field));
+    if alert.runModal() != NSAlertFirstButtonReturn {
+        return None;
+    }
+    let text = field.stringValue().to_string().trim().to_owned();
+    (!text.is_empty()).then_some(text)
+}
+
+/// Fait choisir où enregistrer un fichier. `None` si annulé.
+pub fn choose_save(mtm: MainThreadMarker, name: &str) -> Option<String> {
+    NSApplication::sharedApplication(mtm).activate();
+    let panel = objc2_app_kit::NSSavePanel::savePanel(mtm);
+    panel.setNameFieldStringValue(&NSString::from_str(name));
+    panel.setCanCreateDirectories(true);
+    if panel.runModal() != NSModalResponseOK {
+        return None;
+    }
+    Some(panel.URL()?.path()?.to_string())
+}
+
+/// Met un fichier à la Corbeille (récupérable). Faux si macOS refuse.
+pub fn move_to_trash(path: &str) -> bool {
+    let url = NSURL::fileURLWithPath(&NSString::from_str(path));
+    objc2_foundation::NSFileManager::defaultManager()
+        .trashItemAtURL_resultingItemURL_error(&url, None)
+        .is_ok()
+}

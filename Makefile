@@ -3,12 +3,12 @@
 
 APP ?= nfm
 # Crates en Rust pur, testés par make check (un par app).
-CORE_CRATES := nfm nfp-core
+CORE_CRATES := nfm nfp nff ofa-core
 PLIST := apps/$(APP)/$(APP)/Info.plist
 NAME = $(shell /usr/libexec/PlistBuddy -c "Print :CFBundleName" $(PLIST))
 EXECUTABLE = $(shell /usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" $(PLIST))
 
-.PHONY: bundle install run stop check clean
+.PHONY: bundle place install run stop check clean
 
 bundle:
 	./scripts/bundle.sh $(APP)
@@ -18,9 +18,13 @@ stop:
 	pkill -x $(EXECUTABLE) || true
 	while pgrep -qx $(EXECUTABLE); do sleep 0.2; done
 
-install: bundle stop
+# Construit et remplace l'app dans /Applications, sans la lancer (OFA s'en sert
+# pour qu'un outil arrêté reste arrêté).
+place: bundle stop
 	rm -rf "/Applications/$(NAME).app"
 	cp -R "target/release/$(NAME).app" "/Applications/$(NAME).app"
+
+install: place
 	open "/Applications/$(NAME).app"
 
 run: bundle stop

@@ -1,0 +1,9 @@
+[package]
+name = "ofa-core"
+version = "0.1.0"
+description = "Logique métier d'OFA, en Rust pur (aucun framework Apple)"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
