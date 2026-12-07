@@ -123,6 +123,23 @@ pub fn error_line(lines: &[String]) -> String {
     text
 }
 
+/// Branche publiée : la seule qu'OFA compile et installe.
+pub const RELEASE_BRANCH: &str = "main";
+
+/// Le dossier source est-il sur une autre branche que main ? Une branche de travail
+/// installerait une version inachevée, et retirerait ce que main a déjà livré.
+/// `None` (pas un dépôt git, ou sur main) : on peut compiler.
+pub fn branch_problem(branch: Option<&str>) -> Option<String> {
+    let branch = branch?;
+    (branch != RELEASE_BRANCH).then(|| {
+        if branch == "HEAD" {
+            format!("le dossier source n'est sur aucune branche. Repassez-le sur {RELEASE_BRANCH} (git switch {RELEASE_BRANCH})")
+        } else {
+            format!("le dossier source est sur la branche « {branch} ». OFA n'installe que {RELEASE_BRANCH} : repassez-le sur {RELEASE_BRANCH} (git switch {RELEASE_BRANCH})")
+        }
+    })
+}
+
 /// Lit une valeur `<string>` d'un Info.plist (format XML) : `CFBundleName`…
 pub fn plist_string(plist: &str, key: &str) -> Option<String> {
     let after = plist.split(&format!("<key>{key}</key>")).nth(1)?;
@@ -290,6 +307,20 @@ mod tests {
         );
         assert!(!state.is_active());
         assert!(BuildState::Queued.is_active());
+    }
+
+    #[test]
+    fn only_main_is_built() {
+        assert_eq!(branch_problem(Some("main")), None);
+        assert_eq!(branch_problem(None), None, "pas un dépôt git : on compile");
+        let message = branch_problem(Some("nff-j7-defilement")).unwrap();
+        assert!(message.contains("« nff-j7-defilement »"));
+        assert!(message.contains("git switch main"));
+        assert!(
+            branch_problem(Some("HEAD"))
+                .unwrap()
+                .contains("aucune branche")
+        );
     }
 
     #[test]

@@ -19,6 +19,8 @@ pub enum Service {
     Whereby,
     Jitsi,
     FaceTime,
+    /// Un autre lien web (page d'accueil, document…) : on l'ouvre dans le navigateur.
+    Web,
 }
 
 impl Service {
@@ -32,7 +34,13 @@ impl Service {
             Self::Whereby => "Whereby",
             Self::Jitsi => "Jitsi",
             Self::FaceTime => "FaceTime",
+            Self::Web => "le navigateur",
         }
+    }
+
+    /// Un service de visio (sinon, un simple lien web).
+    pub fn is_video(self) -> bool {
+        self != Self::Web
     }
 }
 
@@ -114,12 +122,27 @@ pub fn find_in(text: &str) -> Option<VideoLink> {
         })
 }
 
-/// Cherche dans l'URL, puis le lieu, puis les notes.
+static WEB: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&format!(r"(?i)https?://{U}+")).expect("motif valide"));
+
+/// Premier lien web quelconque d'un texte.
+fn find_web(text: &str) -> Option<VideoLink> {
+    let text = unwrap_safe_links(text);
+    WEB.find(&text).map(|m| VideoLink {
+        service: Service::Web,
+        url: trim_trailing(m.as_str()).to_owned(),
+    })
+}
+
+/// Cherche un lien de visio dans l'URL, puis le lieu, puis les notes ; à défaut,
+/// le premier lien web, dans le même ordre.
 pub fn detect(url: Option<&str>, location: Option<&str>, notes: Option<&str>) -> Option<VideoLink> {
-    [url, location, notes]
+    let fields = [url, location, notes];
+    fields
         .into_iter()
         .flatten()
         .find_map(find_in)
+        .or_else(|| fields.into_iter().flatten().find_map(find_web))
 }
 
 /// Ponctuation de fin de phrase collée à l'URL.
@@ -288,6 +311,26 @@ mod tests {
             Service::Jitsi
         );
         assert_eq!(detect(None, None, None), None);
+    }
+
+    #[test]
+    fn any_other_link_can_be_opened() {
+        let link = detect(None, Some("https://zoom.us/fr/signin#/login"), None).unwrap();
+        assert_eq!(link.service, Service::Web);
+        assert_eq!(link.url, "https://zoom.us/fr/signin#/login");
+        assert!(!link.service.is_video());
+        assert_eq!(link.app_url(), None);
+        // Une visio gagne toujours, même plus loin.
+        let link = detect(
+            Some("https://example.com"),
+            None,
+            Some("Lien : https://meet.jit.si/x."),
+        )
+        .unwrap();
+        assert_eq!(link.service, Service::Jitsi);
+        let link = detect(None, Some("Voir http://intranet/salle-2."), None).unwrap();
+        assert_eq!(link.url, "http://intranet/salle-2");
+        assert_eq!(detect(None, Some("Salle 2"), None), None);
     }
 
     #[test]

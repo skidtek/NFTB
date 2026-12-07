@@ -45,7 +45,9 @@ impl AlertPanel {
             msg_send![
                 Self::alloc(mtm),
                 initWithContentRect: frame,
-                styleMask: NSWindowStyleMask::Borderless,
+                // Sans activer NFM : le panneau prend le clavier (↩, ⎋) même quand
+                // macOS refuse de faire passer l'app au premier plan.
+                styleMask: NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel,
                 backing: NSBackingStoreType::Buffered,
                 defer: false
             ]
@@ -268,15 +270,23 @@ fn actions(mtm: MainThreadMarker, meeting: &Meeting, now: Timestamp) -> Retained
     let mut views: Vec<Retained<NSView>> = Vec::new();
 
     if let Some(link) = meeting.video_link() {
-        let join = button(mtm, "Rejoindre", "video.fill", sel!(joinMeeting:), "\r");
-        join.setToolTip(Some(&NSString::from_str(&format!(
-            "Rejoindre sur {}",
-            link.service.name()
-        ))));
-        join.setAccessibilityLabel(Some(&NSString::from_str(&format!(
-            "Rejoindre sur {}",
-            link.service.name()
-        ))));
+        // Un simple lien web s'ouvre dans le navigateur : « Ouvrir le lien ».
+        let (title, symbol, help) = if link.service.is_video() {
+            (
+                "Rejoindre",
+                "video.fill",
+                format!("Rejoindre sur {}", link.service.name()),
+            )
+        } else {
+            (
+                "Ouvrir le lien",
+                "link",
+                "Ouvrir le lien dans le navigateur".to_owned(),
+            )
+        };
+        let join = button(mtm, title, symbol, sel!(joinMeeting:), "\r");
+        join.setToolTip(Some(&NSString::from_str(&help)));
+        join.setAccessibilityLabel(Some(&NSString::from_str(&help)));
         if let Some(color) = meeting.calendar_color {
             join.setBezelColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(
                 color.r, color.g, color.b, 1.0,

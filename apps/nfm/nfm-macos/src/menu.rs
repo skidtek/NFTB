@@ -83,10 +83,11 @@ fn meeting_item(
             color::from_srgb(c.r, c.g, c.b)
         });
     let (symbol, label) = match &link {
-        Some(link) => (
+        Some(link) if link.service.is_video() => (
             "video.fill",
             format!("Rejoindre sur {}", link.service.name()),
         ),
+        Some(_) => ("link", "Ouvrir le lien".to_owned()),
         None => ("circle.fill", meeting.calendar_name.clone()),
     };
     if let Some(image) = color::tinted_symbol(symbol, &label, &tint) {

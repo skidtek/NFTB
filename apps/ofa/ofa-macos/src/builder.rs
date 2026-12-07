@@ -60,6 +60,9 @@ pub fn prerequisites(folder: &Path) -> Result<(), String> {
             folder.display()
         ));
     }
+    if let Some(problem) = build::branch_problem(crate::source::branch(folder).as_deref()) {
+        return Err(problem);
+    }
     let xcode = Command::new("/usr/bin/xcode-select")
         .arg("-p")
         .stdout(Stdio::null())

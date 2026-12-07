@@ -87,7 +87,7 @@ Flux : l'agenda (EventKit) alimente le planificateur, qui arme un seul minuteur 
 
 - Un `NSPanel` sans bordure par `NSScreen`, à la taille de l'écran.
 - Niveau de fenêtre au-dessus des apps en plein écran (`NSScreenSaverWindowLevel` ou équivalent), `collectionBehavior` = `canJoinAllSpaces | fullScreenAuxiliary | stationary`.
-- L'app s'active et la fenêtre de l'écran principal devient key pour recevoir ↩ et ⎋.
+- La fenêtre de l'écran principal devient key pour recevoir ↩ et ⎋, même si une autre app reste au premier plan (panneau non activant).
 
 **Boucle de planification**
 
@@ -141,7 +141,7 @@ Personnalisation par agenda : une clé `calendarOverrides`, dictionnaire indexé
 
 ## Détection des liens de visio
 
-Le bouton Rejoindre ouvre le premier lien de visio reconnu, cherché dans cet ordre : champ URL de l'événement, puis lieu, puis notes. Sans lien reconnu, le bouton n'apparaît pas.
+Le bouton Rejoindre ouvre le premier lien de visio reconnu, cherché dans cet ordre : champ URL de l'événement, puis lieu, puis notes. Sans lien de visio, le premier autre lien web (même ordre) donne un bouton « Ouvrir le lien » (↩), ouvert dans le navigateur. Sans aucun lien, le bouton n'apparaît pas.
 
 | Service | Motif reconnu (regex, insensible à la casse) |
 | --- | --- |

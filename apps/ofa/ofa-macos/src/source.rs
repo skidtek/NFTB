@@ -7,6 +7,7 @@ use std::process::Command;
 
 use objc2_foundation::{NSBundle, NSString, NSUserDefaults};
 use ofa_core::Tool;
+use ofa_core::build;
 use ofa_core::state::{Entry, ToolState};
 use ofa_core::update::{self, Card, Installed, SOURCE_COMMIT_KEY, Source, Version};
 
@@ -44,6 +45,22 @@ pub fn set_folder(path: Option<&str>) {
 pub fn can_pull(folder: &Path) -> bool {
     git(folder, &["remote", "get-url", "origin"])
         .is_some_and(|url| ofa_core::github::is_public_remote(&url))
+}
+
+/// Branche du dossier source (`HEAD` s'il n'est sur aucune) ; `None` hors dépôt git.
+pub fn branch(folder: &Path) -> Option<String> {
+    git(folder, &["rev-parse", "--abbrev-ref", "HEAD"])
+}
+
+/// Ce qu'OFA compare et compile : la branche main si elle existe (le dossier peut
+/// être sur une branche de travail), sinon ce qui est extrait.
+fn release_ref(folder: &Path) -> &'static str {
+    let main = build::RELEASE_BRANCH;
+    if git(folder, &["rev-parse", "--verify", "--quiet", main]).is_some() {
+        main
+    } else {
+        "HEAD"
+    }
 }
 
 /// Le dossier contient-il bien la boîte à outils ?
@@ -90,18 +107,24 @@ pub fn source(folder: &Path, tool: &Tool, installed_commit: Option<&str>) -> Sou
         .join(&app)
         .join(tool.initials.to_lowercase())
         .join("Cargo.toml");
-    let version = std::fs::read_to_string(toml)
-        .ok()
+    let release = release_ref(folder);
+    // La version annoncée est celle de main, même si une autre branche est extraite.
+    let rel_toml = format!("{app}/{}/Cargo.toml", tool.initials.to_lowercase());
+    let version = git(folder, &["show", &format!("{release}:{rel_toml}")])
+        .or_else(|| std::fs::read_to_string(toml).ok())
         .and_then(|t| update::cargo_version(&t));
     let paths = [app.as_str(), "crates/toolbox-kit"];
     let changes = installed_commit.and_then(|commit| {
-        let range = format!("{commit}..HEAD");
+        let range = format!("{commit}..{release}");
         let mut args = vec!["rev-list", "--count", range.as_str(), "--"];
         args.extend(paths);
         git(folder, &args)?.parse().ok()
     });
-    let last_change = git(folder, &["log", "-1", "--format=%ct", "--", app.as_str()])
-        .and_then(|t| t.parse().ok());
+    let last_change = git(
+        folder,
+        &["log", "-1", "--format=%ct", release, "--", app.as_str()],
+    )
+    .and_then(|t| t.parse().ok());
     let published = crate::github::published()
         .get(&tool.initials.to_lowercase())
         .copied();

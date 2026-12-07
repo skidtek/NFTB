@@ -11,7 +11,7 @@ use crate::capture::{Capture, Format, Kind, Timestamp};
 /// Au-delà de cette taille, un format est rangé dans `blobs/` plutôt qu'en base.
 pub const BLOB_THRESHOLD: usize = 256 * 1024;
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 const SCHEMA: &str = r#"
 CREATE TABLE items (
@@ -72,6 +72,38 @@ CREATE TRIGGER items_au AFTER UPDATE OF search_text, source_name ON items BEGIN
     INSERT INTO items_fts(rowid, search_text, source_name)
     VALUES (new.id, new.search_text, coalesce(new.source_name, ''));
 END;
+"#;
+
+/// v3 : nom donné à une carte (`title`), cherché comme le reste. La table de
+/// recherche est recréée avec cette colonne, puis reconstruite.
+const MIGRATION_V3: &str = r#"
+BEGIN;
+ALTER TABLE items ADD COLUMN title TEXT;
+DROP TRIGGER IF EXISTS items_ai;
+DROP TRIGGER IF EXISTS items_ad;
+DROP TRIGGER IF EXISTS items_au;
+DROP TABLE IF EXISTS items_fts;
+CREATE VIRTUAL TABLE items_fts USING fts5(
+    search_text, source_name, title,
+    content = 'items', content_rowid = 'id',
+    tokenize = 'unicode61 remove_diacritics 2'
+);
+CREATE TRIGGER items_ai AFTER INSERT ON items BEGIN
+    INSERT INTO items_fts(rowid, search_text, source_name, title)
+    VALUES (new.id, new.search_text, coalesce(new.source_name, ''), coalesce(new.title, ''));
+END;
+CREATE TRIGGER items_ad AFTER DELETE ON items BEGIN
+    INSERT INTO items_fts(items_fts, rowid, search_text, source_name, title)
+    VALUES ('delete', old.id, old.search_text, coalesce(old.source_name, ''), coalesce(old.title, ''));
+END;
+CREATE TRIGGER items_au AFTER UPDATE OF search_text, source_name, title ON items BEGIN
+    INSERT INTO items_fts(items_fts, rowid, search_text, source_name, title)
+    VALUES ('delete', old.id, old.search_text, coalesce(old.source_name, ''), coalesce(old.title, ''));
+    INSERT INTO items_fts(rowid, search_text, source_name, title)
+    VALUES (new.id, new.search_text, coalesce(new.source_name, ''), coalesce(new.title, ''));
+END;
+INSERT INTO items_fts(items_fts) VALUES ('rebuild');
+COMMIT;
 "#;
 
 #[derive(Debug)]
@@ -177,6 +209,8 @@ pub struct ItemSummary {
     pub byte_size: i64,
     pub last_copied_at: Timestamp,
     pub copy_count: i64,
+    /// Nom donné par l'utilisateur (« Renommer… »), affiché à la place de l'app.
+    pub title: Option<String>,
 }
 
 pub struct Store {
@@ -204,6 +238,9 @@ impl Store {
         if version < 2 {
             // v2 : miniature précalculée pour les cartes du panneau.
             conn.execute_batch("ALTER TABLE items ADD COLUMN thumbnail BLOB;")?;
+        }
+        if version < 3 {
+            conn.execute_batch(MIGRATION_V3)?;
         }
         if version < SCHEMA_VERSION {
             conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
@@ -260,7 +297,7 @@ impl Store {
         // Dans un tableau, l'ordre est celui des épingles (la plus récente d'abord).
         self.summaries(
             "SELECT i.id, i.kind, i.preview, i.source_bundle_id, i.source_name, i.byte_size,
-                    i.last_copied_at, i.copy_count
+                    i.last_copied_at, i.copy_count, i.title
              FROM items i
              LEFT JOIN pinboard_items p ON p.item_id = i.id AND p.pinboard_id = ?4
              WHERE (?4 IS NULL OR p.pinboard_id IS NOT NULL)
@@ -509,7 +546,7 @@ impl Store {
     /// Les éléments les plus récents d'abord.
     pub fn recent(&self, limit: usize) -> Result<Vec<ItemSummary>> {
         self.summaries(
-            "SELECT id, kind, preview, source_bundle_id, source_name, byte_size, last_copied_at, copy_count
+            "SELECT id, kind, preview, source_bundle_id, source_name, byte_size, last_copied_at, copy_count, title
              FROM items ORDER BY last_copied_at DESC, id DESC LIMIT ?1",
             params![limit as i64],
         )
@@ -522,7 +559,7 @@ impl Store {
         };
         self.summaries(
             "SELECT i.id, i.kind, i.preview, i.source_bundle_id, i.source_name, i.byte_size,
-                    i.last_copied_at, i.copy_count
+                    i.last_copied_at, i.copy_count, i.title
              FROM items_fts f JOIN items i ON i.id = f.rowid
              WHERE items_fts MATCH ?1
              ORDER BY i.last_copied_at DESC, i.id DESC LIMIT ?2",
@@ -543,9 +580,31 @@ impl Store {
                 byte_size: r.get(5)?,
                 last_copied_at: r.get(6)?,
                 copy_count: r.get(7)?,
+                title: r.get(8)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Donne un nom à un élément (`None`, ou un nom vide : il retrouve celui de son app).
+    pub fn set_title(&self, item_id: i64, title: Option<&str>) -> Result<()> {
+        let title = title.map(str::trim).filter(|t| !t.is_empty());
+        self.conn.execute(
+            "UPDATE items SET title = ?2 WHERE id = ?1",
+            params![item_id, title],
+        )?;
+        Ok(())
+    }
+
+    /// Le nom donné à un élément, s'il en a un.
+    pub fn title(&self, item_id: i64) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row("SELECT title FROM items WHERE id = ?1", [item_id], |r| {
+                r.get(0)
+            })
+            .optional()?
+            .flatten())
     }
 
     /// Tous les formats d'un élément, pour le recoller à l'identique.
@@ -966,6 +1025,72 @@ mod tests {
             Store::open(&dir).unwrap().thumbnail(id).unwrap(),
             Some(vec![9])
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_card_can_be_renamed_and_found_by_its_name() {
+        let mut t = temp_store("rename");
+        let id = t
+            .store
+            .insert(&text("ssh deploy@10.0.0.4"), 1)
+            .unwrap()
+            .id();
+        assert_eq!(t.store.title(id).unwrap(), None);
+        t.store.set_title(id, Some("  Serveur de prod ")).unwrap();
+        assert_eq!(
+            t.store.title(id).unwrap().as_deref(),
+            Some("Serveur de prod")
+        );
+        let item = &t.store.recent(1).unwrap()[0];
+        assert_eq!(item.title.as_deref(), Some("Serveur de prod"));
+        let found = t.store.search("serv prod", 10).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, id);
+        assert_eq!(
+            t.store
+                .find(
+                    &Query {
+                        text: "serveur".into(),
+                        ..Query::default()
+                    },
+                    10
+                )
+                .unwrap()
+                .len(),
+            1
+        );
+        // Toujours trouvé par son contenu ; un nom vide retire le nom.
+        assert_eq!(t.store.search("deploy", 10).unwrap().len(), 1);
+        t.store.set_title(id, Some("   ")).unwrap();
+        assert_eq!(t.store.recent(1).unwrap()[0].title, None);
+        assert!(t.store.search("serveur", 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn existing_items_stay_searchable_after_the_v3_upgrade() {
+        let dir = std::env::temp_dir().join(format!("nfp-test-v3-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        {
+            let conn = Connection::open(dir.join("nfp.sqlite")).unwrap();
+            conn.execute_batch(SCHEMA).unwrap();
+            conn.execute_batch("ALTER TABLE items ADD COLUMN thumbnail BLOB;")
+                .unwrap();
+            conn.pragma_update(None, "user_version", 2).unwrap();
+            conn.execute(
+                "INSERT INTO items (kind, fingerprint, preview, search_text, byte_size, created_at, last_copied_at)
+                 VALUES ('text', 'f1', 'Recette de crêpes', 'Recette de crêpes', 17, 1, 1)",
+                [],
+            )
+            .unwrap();
+        }
+        let store = Store::open(&dir).unwrap();
+        assert_eq!(store.search("crepes", 10).unwrap().len(), 1);
+        let id = store.recent(1).unwrap()[0].id;
+        store.set_title(id, Some("Dessert")).unwrap();
+        assert_eq!(store.search("dessert", 10).unwrap().len(), 1);
+        drop(store);
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -79,6 +79,7 @@ Le panneau d'historique est le cœur de l'app : il apparaît au raccourci, se pi
 | ⌘1 à ⌘9 | Coller directement l'élément 1 à 9 |
 | Espace (recherche vide), ⌘Y | Aperçu Quick Look, qui suit la sélection ; ⎋ le ferme d'abord |
 | ⌘P | Épingler dans un tableau |
+| ⌘R | Renommer la tuile : son nom remplace celui de l'app en haut de la carte, et la recherche le trouve (vide : retour au nom de l'app). Aussi au clic droit, « Renommer… » |
 | ⌘⌫ | Retirer du tableau affiché, ou supprimer de l'historique (⌫ seul efface la recherche) |
 | ⌘[ et ⌘] | Tableau précédent / suivant |
 | ⎋ | Fermer |
@@ -92,7 +93,7 @@ Le panneau d'historique est le cœur de l'app : il apparaît au raccourci, se pi
 **Accessibilité et langue**
 
 - Mode sombre, couleur d'accent, taille de texte et « Réduire les animations » respectés.
-- Chaque carte a un libellé VoiceOver (type, app d'origine, début du contenu).
+- Chaque carte a un libellé VoiceOver (nom donné s'il y en a un, type, app d'origine, début du contenu).
 - Interface en français, chaînes centralisées.
 
 ## Capture du presse-papiers

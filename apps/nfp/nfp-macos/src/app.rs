@@ -845,8 +845,13 @@ impl App {
                 let pin = if pin { self.selected_id() } else { None };
                 self.editing.set(Editing::New { pin });
                 let color = self.history.boards().len() % PINBOARD_COLORS.len();
-                self.history
-                    .show_editor("Nouveau tableau", "", color, "Créer");
+                self.history.show_editor(
+                    "Nouveau tableau",
+                    "Nom du tableau",
+                    "",
+                    Some(color),
+                    "Créer",
+                );
             }
             PanelAction::EditBoard => {
                 let Some(board) = self.history.current_board() else {
@@ -855,8 +860,24 @@ impl App {
                 self.editing.set(Editing::Rename(board.id));
                 self.history.show_editor(
                     "Renommer le tableau",
+                    "Nom du tableau",
                     &board.name,
-                    color_index(&board.color),
+                    Some(color_index(&board.color)),
+                    "Enregistrer",
+                );
+            }
+            PanelAction::RenameCard => {
+                let Some(id) = self.selected_id() else { return };
+                let current = self
+                    .with_store(|s| s.title(id))
+                    .flatten()
+                    .unwrap_or_default();
+                self.editing.set(Editing::RenameCard(id));
+                self.history.show_editor(
+                    "Renommer la tuile",
+                    "Nom (vide : celui de l'app)",
+                    &current,
+                    None,
                     "Enregistrer",
                 );
             }
@@ -994,6 +1015,10 @@ impl App {
                     // Créé avec ＋ : on l'affiche.
                     None => self.reload_boards(Some(board)),
                 }
+            }
+            Editing::RenameCard(id) => {
+                self.with_store(|s| s.set_title(id, Some(&name)));
+                tracing::info!(id, "carte renommée");
             }
             Editing::Rename(board) => {
                 self.with_store(|s| s.rename_pinboard(board, &name));
@@ -1179,6 +1204,8 @@ enum Editing {
         pin: Option<i64>,
     },
     Rename(i64),
+    /// Nom d'une carte (identifiant de l'élément).
+    RenameCard(i64),
 }
 
 /// Rang d'une couleur `#RRGGBB` dans la palette (0 si inconnue).

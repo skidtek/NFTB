@@ -107,6 +107,8 @@ pub enum PanelAction {
     CancelEditor,
     /// ⌘⌫ : retirer la carte du tableau, ou la supprimer de l'historique.
     RemoveSelected,
+    /// ⌘R : donner un nom à la carte sélectionnée.
+    RenameCard,
     /// ⌘[ / ⌘] : onglet précédent / suivant.
     SwitchTab(isize),
     /// Une carte a été déposée sur l'onglet d'un tableau.
@@ -240,6 +242,11 @@ define_class!(
             app::with(|a| a.panel_action(PanelAction::Validate { plain: true }));
         }
 
+        #[unsafe(method(renameCard:))]
+        fn rename_card(&self, _sender: Option<&AnyObject>) {
+            app::with(|a| a.panel_action(PanelAction::RenameCard));
+        }
+
         #[unsafe(method(removeCard:))]
         fn remove_card(&self, _sender: Option<&AnyObject>) {
             app::with(|a| a.panel_action(PanelAction::RemoveSelected));
@@ -358,6 +365,7 @@ fn key_handler(event: &NSEvent) -> bool {
             .map(|c| c.to_string().to_lowercase());
         match key.as_deref() {
             Some("p") => Some(PanelAction::ShowPinMenu),
+            Some("r") => Some(PanelAction::RenameCard),
             Some("y") => Some(PanelAction::ToggleQuickLook),
             _ => None,
         }
@@ -978,10 +986,22 @@ impl HistoryPanel {
     }
 
     /// Montre l'éditeur (nouveau tableau ou renommage) à la place des onglets.
-    pub fn show_editor(&self, title: &str, name: &str, color_index: usize, submit: &str) {
+    /// `color_index` : `None` pour une carte (un nom seulement, pas de couleur).
+    pub fn show_editor(
+        &self,
+        title: &str,
+        placeholder: &str,
+        name: &str,
+        color_index: Option<usize>,
+        submit: &str,
+    ) {
         self.editor_title.setStringValue(&ns(title));
+        self.editor_name
+            .setPlaceholderString(Some(&ns(placeholder)));
         self.editor_name.setStringValue(&ns(name));
-        self.editor_color.selectItemAtIndex(color_index as isize);
+        self.editor_color.setHidden(color_index.is_none());
+        self.editor_color
+            .selectItemAtIndex(color_index.unwrap_or(0) as isize);
         self.editor_submit.setTitle(&ns(submit));
         self.tabs_box.setHidden(true);
         self.editor_row.setHidden(false);
@@ -1032,6 +1052,13 @@ impl HistoryPanel {
                 sel!(copyCardPlain:),
                 0,
             );
+            let rename = add(
+                "Renommer…",
+                symbol("pencil", "Renommer"),
+                sel!(renameCard:),
+                0,
+            );
+            rename.setKeyEquivalent(&ns("r"));
             menu.addItem(&NSMenuItem::separatorItem(mtm));
         }
         menu.addItem(&NSMenuItem::sectionHeaderWithTitle(
@@ -1435,11 +1462,13 @@ impl HistoryPanel {
         }
         fixed_size(&icon_view, 16.0, 16.0);
         let source = item.source_name.as_deref().unwrap_or("App inconnue");
+        // Une carte renommée montre son nom à la place de l'app (l'icône reste).
+        let heading = item.title.as_deref().unwrap_or(source);
         let header = hstack(
             mtm,
             &[
                 &icon_view,
-                &label(mtm, source, 12.0, true, false),
+                &label(mtm, heading, 12.0, true, false),
                 &flexible_space(mtm),
                 &label(mtm, &ago(item.last_copied_at, now), 11.0, false, true),
             ],
@@ -1504,8 +1533,12 @@ impl HistoryPanel {
 
         // VoiceOver : type, app d'origine, début du contenu.
         let start: String = item.preview.chars().take(80).collect();
+        let named = item
+            .title
+            .as_deref()
+            .map_or(String::new(), |t| format!("{t}, "));
         card.setAccessibilityLabel(Some(&ns(&format!(
-            "{}, {source}, {start}",
+            "{named}{}, {source}, {start}",
             item.kind.label()
         ))));
         card.setIdentifier(Some(&ns(&index.to_string())));
