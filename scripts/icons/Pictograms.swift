@@ -144,3 +144,20 @@ func drawNFF(_ ctx: CGContext) {
     // Soleil orange vif.
     solid(ctx, circle(CGPoint(x: photo.maxX - 100, y: photo.minY + 100), 48), Palette.accent)
 }
+
+/// NCB (barre des menus) : une barre blanche dégagée, ses icônes masquées
+/// repliées derrière un chevron bleu nuit, et la barre secondaire qui les montre.
+func drawNCB(_ ctx: CGContext) {
+    // La barre des menus, avec trois icônes visibles (une orange vif).
+    let bar = CGRect(x: 160, y: 300, width: 704, height: 150)
+    fill(ctx, roundedRect(bar, 60), Palette.paper, shadow: 26)
+    for (i, x) in ([640, 718, 796] as [CGFloat]).enumerated() {
+        solid(ctx, circle(CGPoint(x: x, y: bar.midY), 27), i == 1 ? Palette.accent : Palette.soft)
+    }
+    // La barre secondaire, sous la barre : les icônes masquées, à portée de clic.
+    let panel = CGRect(x: 300, y: 520, width: 564, height: 200)
+    fill(ctx, roundedRect(panel, 64), Palette.navy, shadow: 34, shadowAlpha: 0.45)
+    for x in [400, 520, 640, 760] as [CGFloat] {
+        solid(ctx, circle(CGPoint(x: x, y: panel.midY), 34), Palette.paper.0)
+    }
+}

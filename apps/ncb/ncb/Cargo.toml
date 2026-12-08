@@ -1,0 +1,12 @@
+[package]
+name = "ncb"
+version = "0.1.2"
+description = "NCB — Never a Crowded Bar, le gestionnaire de barre des menus de la boîte à outils SKStudio"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ncb-macos.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

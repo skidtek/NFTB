@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>com.skstudio.ncb</string>
+	<key>CFBundleName</key>
+	<string>NCB</string>
+	<key>CFBundleDisplayName</key>
+	<string>Never a Crowded Bar</string>
+	<key>CFBundleExecutable</key>
+	<string>ncb</string>
+	<key>CFBundleIconFile</key>
+	<string>NCB</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>__VERSION__</string>
+	<key>CFBundleVersion</key>
+	<string>__BUILD__</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>fr</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>26.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSAppSleepDisabled</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>© SKStudio</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.skstudio.ncb</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>ncb</string>
+			</array>
+		</dict>
+	</array>
+	<key>ToolboxModule</key>
+	<true/>
+	<key>ToolboxDisplayName</key>
+	<string>NCB</string>
+	<key>ToolboxFullName</key>
+	<string>Never a Crowded Bar</string>
+	<key>ToolboxSummary</key>
+	<string>Une barre des menus jamais encombrée : les icônes utiles visibles, les autres rangées.</string>
+	<key>ToolboxActions</key>
+	<array>
+		<dict>
+			<key>Title</key>
+			<string>Icônes de la barre</string>
+			<key>URL</key>
+			<string>ncb://settings</string>
+		</dict>
+	</array>
+</dict>
+</plist>

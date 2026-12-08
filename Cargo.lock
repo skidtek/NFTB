@@ -198,6 +198,34 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
+name = "ncb"
+version = "0.1.2"
+dependencies = [
+ "ncb-macos",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "ncb-core"
+version = "0.1.0"
+
+[[package]]
+name = "ncb-macos"
+version = "0.1.0"
+dependencies = [
+ "ncb-core",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-application-services",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation",
+ "toolbox-kit",
+ "tracing",
+]
+
+[[package]]
 name = "nff"
 version = "0.1.0"
 dependencies = [
@@ -338,6 +366,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "69282c2b5bc58fba07cb9de2113619532eb551e98efe3d8d695509ef45fbd53b"
 dependencies = [
  "bitflags",
+ "libc",
  "objc2-core-foundation",
 ]
 
@@ -537,7 +566,7 @@ dependencies = [
 
 [[package]]
 name = "ofa"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "ofa-macos",
  "tracing",

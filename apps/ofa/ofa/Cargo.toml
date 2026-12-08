@@ -1,6 +1,6 @@
 [package]
 name = "ofa"
-version = "0.1.1"
+version = "0.2.0"
 description = "OFA — One For All, le lanceur de la boîte à outils SKStudio"
 edition.workspace = true
 license.workspace = true

@@ -40,7 +40,7 @@ impl Tool {
 }
 
 /// Les outils connus, dans l'ordre d'affichage.
-pub const CATALOG: [Tool; 3] = [
+pub const CATALOG: [Tool; 4] = [
     Tool {
         bundle_id: "com.skstudio.nfm",
         initials: "NFM",
@@ -61,6 +61,13 @@ pub const CATALOG: [Tool; 3] = [
         full_name: "Never Forget a Frame",
         summary: "Captures d'écran annotées, pipette et mesure au pixel, au même endroit.",
         scheme: "nff",
+    },
+    Tool {
+        bundle_id: "com.skstudio.ncb",
+        initials: "NCB",
+        full_name: "Never a Crowded Bar",
+        summary: "Une barre des menus jamais encombrée : les icônes utiles visibles, les autres rangées.",
+        scheme: "ncb",
     },
 ];
 

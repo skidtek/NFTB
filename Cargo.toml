@@ -2,6 +2,9 @@
 resolver = "3"
 members = [
     "crates/toolbox-kit",
+    "apps/ofa/ofa-core",
+    "apps/ofa/ofa-macos",
+    "apps/ofa/ofa",
     "apps/nfm/nfm-core",
     "apps/nfm/nfm-macos",
     "apps/nfm/nfm",
@@ -11,9 +14,9 @@ members = [
     "apps/nff/nff-core",
     "apps/nff/nff-macos",
     "apps/nff/nff",
-    "apps/ofa/ofa-core",
-    "apps/ofa/ofa-macos",
-    "apps/ofa/ofa",
+    "apps/ncb/ncb-core",
+    "apps/ncb/ncb-macos",
+    "apps/ncb/ncb",
 ]
 
 [workspace.package]
@@ -32,14 +35,16 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
 toolbox-kit = { path = "crates/toolbox-kit" }
 
+ofa-core = { path = "apps/ofa/ofa-core" }
+ofa-macos = { path = "apps/ofa/ofa-macos" }
 nfm-core = { path = "apps/nfm/nfm-core" }
 nfm-macos = { path = "apps/nfm/nfm-macos" }
 nfp-core = { path = "apps/nfp/nfp-core" }
 nfp-macos = { path = "apps/nfp/nfp-macos" }
 nff-core = { path = "apps/nff/nff-core" }
 nff-macos = { path = "apps/nff/nff-macos" }
-ofa-core = { path = "apps/ofa/ofa-core" }
-ofa-macos = { path = "apps/ofa/ofa-macos" }
+ncb-core = { path = "apps/ncb/ncb-core" }
+ncb-macos = { path = "apps/ncb/ncb-macos" }
 
 [profile.release]
 lto = "thin"

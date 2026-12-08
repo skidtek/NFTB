@@ -3,7 +3,7 @@
 
 APP ?= nfm
 # Crates en Rust pur, testés par make check (un par app).
-CORE_CRATES := nfm nfp nff ofa-core
+CORE_CRATES := ofa nfm nfp nff ncb-core
 PLIST := apps/$(APP)/$(APP)/Info.plist
 NAME = $(shell /usr/libexec/PlistBuddy -c "Print :CFBundleName" $(PLIST))
 EXECUTABLE = $(shell /usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" $(PLIST))
