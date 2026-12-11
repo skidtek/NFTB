@@ -85,6 +85,14 @@
 			<key>Group</key>
 			<string>Capturer</string>
 			<key>Title</key>
+			<string>Une page qui défile</string>
+			<key>URL</key>
+			<string>nff://capture/scroll</string>
+		</dict>
+		<dict>
+			<key>Group</key>
+			<string>Capturer</string>
+			<key>Title</key>
 			<string>Du texte</string>
 			<key>URL</key>
 			<string>nff://ocr</string>

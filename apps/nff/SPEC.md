@@ -82,7 +82,6 @@ NFF est la plus grosse app de la boîte à outils ; le MVP se limite donc à ce 
 **v1.1 — plus tard**
 
 - Enregistrement vidéo (MP4) et GIF, avec micro et clics affichés.
-- Capture défilante (une page plus haute que l'écran).
 - Action « Envoyer vers NWF » sur la vignette : la capture part vers NWF (Never the Wrong Format), l'app séparée qui remplace SnapKiwi (compression, conversion, PDF).
 - Partage par lien via un petit service hébergé sur le homelab.
 - Retardateur et capture répétée de la même zone.
@@ -101,10 +100,11 @@ Chaque mode a son raccourci global, actif même quand NFF n'est pas au premier p
 | Capture d'une zone | ⌃⇧4 | Zone sélectionnée → vignette |
 | Capture d'une fenêtre | ⌃⇧5 | Fenêtre survolée puis cliquée → vignette |
 | Capture plein écran | ⌃⇧3 | Écran sous le curseur → vignette |
+| Capture défilante | ⌃⇧6 | Zone choisie, puis la page défile toute seule et s'assemble → vignette |
 | Capture de texte (OCR) | ⌃⇧T | Zone → texte copié |
 | Pipette | ⌃⌥C | Couleur cliquée → code copié |
 | Mesure | ⌃⌥M | Écran figé → dimensions copiées au clic |
-| Dernière capture | ⌃⇧L | Rouvre la dernière capture dans l'éditeur |
+| Dernière capture | ⌃⇧L | Rouvre la capture la plus récente de l'historique dans l'éditeur (avec ses annotations) |
 
 Dans tous les modes : ⎋ annule, et les touches fléchées ajustent au pixel près.
 
@@ -114,13 +114,23 @@ NFF doit se faire oublier : un raccourci, une sélection, une vignette, et l'ima
 
 **Barre de capture** (⌃⇧1, ajoutée le 29 novembre 2026)
 
-- Barre flottante en bas de l'écran actif, aux dimensions de celle de ⌘⇧5 dans macOS (environ 570 × 52 pt, boutons de 36 × 30 pt, symboles de 16 pt) : icônes seules dans la couleur du texte, groupées et séparées par des filets — fermer · écran, fenêtre, zone · texte, pipette, mesure, dernière capture · Options ⌄ · Capturer. Chaque icône a son nom et son raccourci en info-bulle.
+- Barre flottante en bas de l'écran actif, aux dimensions de celle de ⌘⇧5 dans macOS (environ 570 × 52 pt, boutons de 36 × 30 pt, symboles de 16 pt) : icônes seules dans la couleur du texte, groupées et séparées par des filets — fermer · écran, fenêtre, zone, page défilante · texte, pipette, mesure, dernière capture · Options ⌄ · Capturer. Chaque icône a son nom et son raccourci en info-bulle.
 - Un chevron **Options ⌄** ouvre le menu de sortie, mémorisé et partagé avec les Réglages :
     - **Enregistrer dans** : Bureau, Images ▸ NFF (défaut), Documents, Autre dossier… ;
     - **Après la capture** : afficher la vignette (défaut), copier dans le presse-papiers, enregistrer directement, ouvrir l'éditeur, épingler dans l'historique, garder au premier plan, **Partager vers ▸** (services de partage de macOS : AirDrop, Mail, Messages…).
 - **Taille au choix** (réglage `barSize`, Réglages → Général et menu Options) : **Fine** (≈ 440 × 38 pt, symboles de 13 pt), **Standard** (défaut, ≈ 570 × 52 pt, comme ⌘⇧5), **XL** (≈ 720 × 74 pt, symboles de 20 pt, le nom sous chaque icône). Aperçu : `docs/design/nff-barre-tailles.png`.
 - ⎋ ou un clic ailleurs ferme la barre ; elle n'apparaît jamais dans les captures.
 - Un clic sur une icône **lance** le mode (défaut ; réglage `barClickLaunches`, Réglages → Général). Décoché, comme ⌘⇧5 : le clic sélectionne seulement le mode (fond neutre discret) et **Capturer** (dans la couleur d'accentuation) ou ↩ le lance. Dans les deux cas le mode est mémorisé pour la prochaine fois et ← → changent de mode. La sortie choisie s'applique à la capture qui suit.
+
+**Capture défilante** (J7, demandée le 30 novembre 2026)
+
+- On choisit ce qui défile, au choix : **pointer une fenêtre** (elle s'éclaire au survol, un clic la prend) ou **tracer une zone** (glisser). ⎋ annule. NFF capture la zone, fait défiler son contenu avec la molette simulée (le pointeur est placé au centre de la zone le temps de la capture, puis rendu à sa place : macOS envoie la molette à ce qui est sous le pointeur), recommence, et assemble les images en retrouvant le recouvrement entre deux images successives.
+- **Arrêt :** tout seul quand la page ne bouge plus (bas de la page), à la hauteur maximale (réglable : 10 000, 20 000 par défaut, 40 000 px), ou à ⎋, à un clic n'importe où, ou au bouton **Terminer** du petit panneau d'état ; **Annuler** jette tout. Ce qui est assemblé suit ensuite le chemin d'une capture ordinaire (vignette, historique, réglages de sortie).
+- **Bandes fixes :** un en-tête ou un pied de page qui ne défile pas n'est gardé qu'une fois (pied de page remis en bas). Les marges blanches de la page sont conservées.
+- **Vitesse** réglable (lente pour les pages lourdes ou animées, normale, rapide) : part de la zone parcourue à chaque pas et pause pour laisser la page se dessiner.
+- Permission « Accessibilité » demandée au premier usage (envoyer la molette, voir ⎋ et les clics), avec une explication avant l'invite de macOS.
+- Le panneau d'état (« Défilement… 3 240 px ») se place sous la zone, ou au-dessus faute de place ; il n'apparaît jamais dans la capture.
+- L'assemblage est du Rust pur dans `nff-core` (`stitch`), testé : page reconstruite à l'identique, en-tête et pied fixes, marges blanches, image sans rapport.
 
 **Sélection d'une zone**
 
@@ -226,16 +236,17 @@ L'éditeur est la partie la plus coûteuse du projet : chaque annotation est un 
 | Flèche | A | Tracé droit ou courbe, pointe réglable |
 | Rectangle / Ellipse | R / O | Contour ou plein, coins arrondis |
 | Ligne | L | ⇧ pour l'aligner à 45° |
-| Texte | T | Police système, taille, fond optionnel |
+| Texte | T | Police système, taille, fond optionnel. Un texte posé se modifie : double clic dessus (ou clic avec l’outil Texte) ; ↩ valide, le vider l’efface |
 | Surligneur | H | Trait translucide |
 | Flou / Pixellisation | B | Zone rendue illisible, irréversible à l'export |
-| Numéros | N | Pastilles 1, 2, 3… incrémentées automatiquement |
+| Numéros | N | Pastilles 1, 2, 3… incrémentées automatiquement, en plusieurs séries indépendantes : une par couleur (une autre couleur repart de 1). Un champ de la barre d'outils, avec flèches haut et bas, montre et règle le prochain numéro de la couleur en cours ; ⌥↓ (ou ⌥ + flèche du bas du champ, ou menu Outils) repart de 1, quel que soit le numéro en cours |
 | Recadrage | C | Avec proportions libres ou fixes |
 
 - **Fenêtre :** une fenêtre standard redimensionnable, titrée du nom de la capture (sous-titre « Annoter »). Barre d'outils macOS unifiée et personnalisable (clic droit > Personnaliser), en trois groupes : dessin (outils, couleur, épaisseur, « Rempli », « Recadrer » quand une sélection existe) · zoom et historique (−, pourcentage, +, annuler, rétablir) · sortie (Partager — le bouton standard de macOS : AirDrop, Mail, Messages… —, Copier, Enregistrer en action principale). Fenêtre étroite : épaisseur et « Rempli » passent d'abord dans le menu de débordement.
 - **Barre des menus :** tant que l'éditeur est ouvert, NFF devient une app ordinaire (icône dans le Dock, barre des menus) avec Fichier (Enregistrer l'image annotée ⌘S, Copier l'image annotée ⌥⌘C, Partager), Édition (Annuler, Rétablir, Copier…), Présentation (Zoom avant, Zoom arrière, Taille réelle, Ajuster à la fenêtre) et Outils (chaque outil, sa touche indiquée) ; fermé, NFF redevient une app de barre des menus.
 - **Affichage :** l'image centrée, ouverte comme on l'a laissée (taille réelle ⌘0 ou ajustée ⌘9, retenu). Zoom : boutons − et + (paliers de 10 % à 800 %), pourcentage (clic : 100 % ↔ ajusté), pincement, ⌥ + molette ou glisser à deux doigts (zoom sous le pointeur ; touche réglable dans l'onglet Éditeur : ⌥, ⌘ ou molette seule), ⌘+ et ⌘−. Se déplacer : molette (haut/bas, ⇧ pour le côté), deux doigts, ou clic molette maintenu. Réduite, l'image est lissée ; agrandie d'un facteur entier (capture 1× sur écran Retina), ses pixels restent nets.
-- **Ouverture :** bouton « Annoter » de la vignette, réglage « Après la capture : ouvrir l'éditeur », ou ⌃⇧L (dernière capture annotée).
+- **Ouverture :** bouton « Annoter » de la vignette, réglage « Après la capture : ouvrir l'éditeur », historique, ou ⌃⇧L (la capture la plus récente ; sans historique, le dernier projet annoté).
+- **Historique à gauche :** barre latérale avec les captures de l'historique (image, nom, date, « Épinglée ») ; la capture ouverte y est sélectionnée, un clic en ouvre une autre à la place, dans la même fenêtre, sans la refermer (annotations enregistrées au fil de l'eau, rien n'est perdu). Masquable par le bouton de la barre d'outils, Présentation > Afficher ou masquer l'historique ou ⌃⌘S ; choix retenu (`editorShowsHistory`, affichée par défaut). Une image plus grande que la fenêtre s'ouvre en haut à gauche.
 - **Annuler / Rétablir** illimités (⌘Z, ⇧⌘Z) : historique d'états du document tenu dans `nff-core` (testé sans AppKit) plutôt que l'`NSUndoManager`.
 - **Modifier :** avec Sélection, cliquer un objet le sélectionne (sa couleur s'affiche) ; on le glisse, on le redimensionne par sa poignée, ⌫ le supprime ; changer couleur ou épaisseur s'applique à l'objet sélectionné. ⇧ en traçant : ligne ou flèche à 45°, rectangle ou ellipse carrés. Flèches : l'objet sélectionné bouge d'1 pt (10 avec ⇧). ⎋ désélectionne, puis retire le recadrage. Pastilles numérotées : chiffre blanc tant qu'il atteint 3:1 sur la couleur, noir sinon.
 - **Recadrage :** avec l'outil C, glisser trace la sélection (le reste est voilé) ; ses coins l'ajustent. ↩ ou le bouton « Recadrer » l'applique (consigne affichée : « ↩ Recadrer ⎋ Abandonner ») : l'éditeur n'affiche plus que la partie gardée, qu'on peut recadrer encore. ⎋ abandonne la sélection ; ⌘Z rend l'image entière.
@@ -275,6 +286,9 @@ Les captures restent sur le Mac : un dossier d'enregistrement visible pour l'uti
 | `edgeTolerance` | 0 à 50 | 8 |
 | `captureSound` | son système ou aucun | aucun |
 | `barSize` | Fine, Standard, XL | Standard |
+| `editorShowsHistory` | historique à gauche dans l'éditeur | oui |
+| `scrollSpeed` | lente, normale, rapide | normale |
+| `scrollMaxHeight` | 10 000, 20 000, 40 000 px | 20 000 px |
 | `historyRetention` | aucun, 7 jours, 30 jours, sans limite | 30 jours |
 | `floatOpacity` | 100, 75, 50, 25 % | 100 % |
 | `floatsInCaptures` | booléen | faux |
@@ -307,14 +321,14 @@ NFF respecte le même contrat que NFM et NFP : une app indépendante, que le fut
 - **Dépôt :** `toolbox/apps/nff`, avec ses crates `nff-core`, `nff-macos` et `nff`.
 - **Code partagé :** barre des menus, Réglages, enregistreur de raccourci, raccourcis globaux, login item et permissions viennent de `crates/toolbox-kit`. Ce que NFF ajoute de réutilisable (calque plein écran multi-écrans, utilitaires de couleur) y va aussi.
 - **Identité :** bundle `com.skstudio.nff`, clés Info.plist `ToolboxModule`, `ToolboxDisplayName` = « NFF », `ToolboxSummary`.
-- **Pilotage par URL :** `nff://capture/area`, `nff://capture/window`, `nff://capture/screen`, `nff://ocr`, `nff://color`, `nff://measure`, `nff://history`, `nff://colors`, `nff://settings`.
+- **Pilotage par URL :** `nff://capture/area`, `nff://capture/window`, `nff://capture/screen`, `nff://capture/scroll`, `nff://ocr`, `nff://color`, `nff://measure`, `nff://history`, `nff://colors`, `nff://settings`.
 - **Icône de barre des menus masquable**, comme les autres apps.
 - **Avec NFP :** les captures, couleurs et dimensions copiées arrivent dans l'historique de NFP ; une couleur y apparaît avec sa pastille.
 - **Avec NFM :** utilitaires de couleur et de contraste partagés via `toolbox-kit` (le même code calcule la lisibilité du bouton Rejoindre).
 
 ## Jalons et critères d'acceptation
 
-Livraison en six jalons. Pipette et mesure arrivent tôt : elles sont simples et servent tous les jours ; l'éditeur vient en dernier.
+Livraison en sept jalons (la capture défilante, prévue en v1.1, est avancée en J7). Pipette et mesure arrivent tôt : elles sont simples et servent tous les jours ; l'éditeur vient en dernier.
 
 | Jalon | Livrable | Critère d'acceptation |
 | --- | --- | --- |
@@ -324,6 +338,7 @@ Livraison en six jalons. Pipette et mesure arrivent tôt : elles sont simples et
 | J4 — Mesure et OCR | Écran figé, détection des bords, mesure à la main ajustable aux flèches, distances (⇧), OCR Vision (français et anglais), onglet Mesure | Un bouton de 240 × 44 pt est mesuré exactement ; un paragraphe capturé en OCR est copié sans faute |
 | J5 — Éditeur | Outils d'annotation (10), annuler/rétablir, export PNG ou presse-papiers, projets rouverts par ⌃⇧L | Une capture annotée de 10 objets s'exporte, puis se rouvre depuis l'historique avec ses objets modifiables |
 | J6 — Finition | Épingle, historique, palettes et contraste WCAG, icônes du bureau masquées, tous les Réglages | Après redémarrage du Mac, NFF tourne et chaque réglage est respecté |
+| J7 — Capture défilante | Zone qui défile toute seule, assemblage, arrêt automatique ou ⎋ / clic, bandes fixes gardées une fois, vitesse et hauteur maximale réglables | Une longue page web est capturée de haut en bas sans ligne répétée ni manquante ; son en-tête fixe n'apparaît qu'une fois |
 
 **Scénarios à tester à la main avant de clore le J6**
 

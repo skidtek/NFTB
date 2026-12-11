@@ -40,7 +40,7 @@ impl Tool {
 }
 
 /// Les outils connus, dans l'ordre d'affichage.
-pub const CATALOG: [Tool; 4] = [
+pub const CATALOG: [Tool; 5] = [
     Tool {
         bundle_id: "com.skstudio.nfm",
         initials: "NFM",
@@ -68,6 +68,13 @@ pub const CATALOG: [Tool; 4] = [
         full_name: "Never a Crowded Bar",
         summary: "Une barre des menus jamais encombrée : les icônes utiles visibles, les autres rangées.",
         scheme: "ncb",
+    },
+    Tool {
+        bundle_id: "com.skstudio.nls",
+        initials: "NLS",
+        full_name: "Never Lose Stats",
+        summary: "L’état du Mac dans la barre des menus, à commencer par un voyant réseau.",
+        scheme: "nls",
     },
 ];
 

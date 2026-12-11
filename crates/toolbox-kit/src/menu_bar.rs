@@ -20,6 +20,11 @@ pub struct MenuBarIcon {
     /// ou sans pastille.
     symbol: std::cell::RefCell<(Source, String)>,
     badge: std::cell::Cell<bool>,
+    /// Image rendue en « template » (monochrome, suit la barre) ; faux pour une
+    /// image en couleur, ex. un voyant vert, orange ou rouge.
+    template: std::cell::Cell<bool>,
+    /// Police à chiffres fixes déjà posée sur le bouton.
+    value_font: std::cell::Cell<bool>,
 }
 
 impl MenuBarIcon {
@@ -32,6 +37,8 @@ impl MenuBarIcon {
             mtm,
             symbol: std::cell::RefCell::new((Source::Symbol(String::new()), String::new())),
             badge: Default::default(),
+            template: std::cell::Cell::new(true),
+            value_font: std::cell::Cell::new(false),
         };
         icon.set_symbol(symbol, label);
         icon
@@ -46,6 +53,8 @@ impl MenuBarIcon {
             mtm,
             symbol: std::cell::RefCell::new((Source::Image(image.retain()), label.to_owned())),
             badge: Default::default(),
+            template: std::cell::Cell::new(true),
+            value_font: std::cell::Cell::new(false),
         };
         icon.render();
         icon
@@ -55,6 +64,14 @@ impl MenuBarIcon {
     pub fn set_image(&self, image: &NSImage, label: &str) {
         *self.symbol.borrow_mut() = (Source::Image(image.retain()), label.to_owned());
         self.render();
+    }
+
+    /// Image en couleur plutôt que « template » : à réserver à un état qui
+    /// porte du sens (voyant), l'icône ordinaire restant monochrome (HIG).
+    pub fn set_template(&self, template: bool) {
+        if self.template.replace(template) != template {
+            self.render();
+        }
     }
 
     /// Change le symbole affiché (ex. état d'avertissement) et sa description.
@@ -111,7 +128,7 @@ impl MenuBarIcon {
                 } else {
                     image
                 };
-                image.setTemplate(true);
+                image.setTemplate(self.template.get());
                 image.setAccessibilityDescription(Some(&label));
                 button.setImage(Some(&image));
             }
@@ -133,11 +150,45 @@ impl MenuBarIcon {
         }
     }
 
+    /// Comme [`Self::set_title`], en chiffres à chasse fixe : une valeur qui change
+    /// (débit, pourcentage) ne fait pas bouger les icônes voisines.
+    pub fn set_value_title(&self, title: Option<&str>) {
+        if let Some(button) = self.item.button(self.mtm) {
+            // La police ne change pas : la poser une fois évite un calcul de mise en
+            // page à chaque valeur.
+            if !self.value_font.replace(true) {
+                // SAFETY: constante AppKit fournie par le système.
+                let weight = unsafe { objc2_app_kit::NSFontWeightRegular };
+                let size = objc2_app_kit::NSFont::systemFontSize();
+                let font =
+                    objc2_app_kit::NSFont::monospacedDigitSystemFontOfSize_weight(size, weight);
+                button.setFont(Some(&font));
+            }
+            button.setTitle(&NSString::from_str(title.unwrap_or("")));
+        }
+    }
+
+    /// Ouvre le menu de l'icône, comme un clic (ex. commande reçue par URL).
+    pub fn open_menu(&self) {
+        if let Some(button) = self.item.button(self.mtm) {
+            // SAFETY: `performClick:` accepte un expéditeur nul ; appelé sur le
+            // thread principal, comme toute la classe.
+            unsafe { button.performClick(None) };
+        }
+    }
+
     /// Estompe l'icône (ex. capture en pause) ou lui rend son aspect normal.
     pub fn set_dimmed(&self, dimmed: bool) {
         if let Some(button) = self.item.button(self.mtm) {
             button.setAppearsDisabled(dimmed);
         }
+    }
+
+    /// Nom stable de l'icône : macOS retient sa place dans la barre (glissée avec
+    /// ⌘) d'un lancement à l'autre, et les gestionnaires de barre (NCB) peuvent
+    /// la reconnaître. Indispensable quand une app a plusieurs icônes.
+    pub fn set_autosave_name(&self, name: &str) {
+        self.item.setAutosaveName(Some(&NSString::from_str(name)));
     }
 
     /// Affiche ou masque l'icône sans la détruire.

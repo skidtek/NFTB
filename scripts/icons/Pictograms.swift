@@ -161,3 +161,22 @@ func drawNCB(_ ctx: CGContext) {
         solid(ctx, circle(CGPoint(x: x, y: panel.midY), 34), Palette.paper.0)
     }
 }
+
+/// NLS (statistiques) : un panneau blanc, l'histogramme bleu nuit de l'activité
+/// du Mac, et le voyant réseau en orange vif.
+func drawNLS(_ ctx: CGContext) {
+    let panel = CGRect(x: 180, y: 220, width: 664, height: 584)
+    fill(ctx, roundedRect(panel, 72), Palette.paper, shadow: 30)
+    // Le voyant, en haut à gauche, et sa ligne d'état.
+    solid(ctx, circle(CGPoint(x: panel.minX + 120, y: panel.minY + 120), 44), Palette.accent)
+    let status = roundedRect(CGRect(x: panel.minX + 200, y: panel.minY + 98, width: 300, height: 44), 22)
+    solid(ctx, status, Palette.soft)
+    // Histogramme : barres arrondies posées sur la même ligne.
+    let base = panel.maxY - 80
+    let heights: [CGFloat] = [150, 250, 190, 300, 220]
+    for (i, h) in heights.enumerated() {
+        let x = panel.minX + 84 + CGFloat(i) * 104
+        let bar = roundedRect(CGRect(x: x, y: base - h, width: 72, height: h), 24)
+        fill(ctx, bar, Palette.navy, shadow: 0)
+    }
+}

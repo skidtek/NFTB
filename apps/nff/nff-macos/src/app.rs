@@ -55,6 +55,7 @@ fn action(mode: Mode) -> fn() {
         Mode::Color => || with(|a| a.run_mode(Mode::Color)),
         Mode::Measure => || with(|a| a.run_mode(Mode::Measure)),
         Mode::Last => || with(|a| a.run_mode(Mode::Last)),
+        Mode::Scroll => || with(|a| a.run_mode(Mode::Scroll)),
     }
 }
 
@@ -196,7 +197,7 @@ impl App {
                 with(|a| a.color_picked(picker::from_hex("#FF9F0A")))
             }));
         }
-        // Développement : history, colors, settings, capture (200 × 120 pt au coin de l'écran),
+        // Développement : history, colors, settings, last, capture (200 × 120 pt au coin de l'écran),
         // ou le chemin d'une image à garder au premier plan.
         if std::env::var_os("NFF_DEV_OPEN").is_some() {
             std::mem::forget(system::after(1.0, || with(App::dev_open)));
@@ -212,6 +213,31 @@ impl App {
             "history" => self.open_history(),
             "colors" => self.open_colors(),
             "settings" => self.open_settings(),
+            "last" => self.run_mode(Mode::Last),
+            // La dernière capture, puis la précédente dans la même fenêtre.
+            "switch" => {
+                self.run_mode(Mode::Last);
+                std::mem::forget(system::after(2.0, || {
+                    if let Some((entry, png)) = crate::history::second_latest() {
+                        with(|a| a.annotate_capture(&entry, Some(png)));
+                    }
+                }));
+            }
+            // Capture défilante d'une zone donnée : NFF_DEV_SCROLL="x,y,l,h" (points AppKit).
+            "scroll" => {
+                let v: Vec<f64> = std::env::var("NFF_DEV_SCROLL")
+                    .unwrap_or_default()
+                    .split(',')
+                    .filter_map(|p| p.trim().parse().ok())
+                    .collect();
+                if let [x, y, w, h] = v[..] {
+                    crate::scroll::start(
+                        self.mtm,
+                        nff_core::geometry::Rect::new(x, y, w, h),
+                        main_height(self.mtm),
+                    );
+                }
+            }
             "capture" => {
                 self.purpose.set(Purpose::Shot);
                 self.schedule_capture(Pending::Rect(nff_core::geometry::Rect::new(
@@ -277,20 +303,25 @@ impl App {
         self.bar.dismiss();
         if matches!(
             mode,
-            Mode::Area | Mode::Window | Mode::Screen | Mode::Text | Mode::Measure
+            Mode::Area | Mode::Window | Mode::Screen | Mode::Scroll | Mode::Text | Mode::Measure
         ) {
             self.color_panel.dismiss();
             if !self.ensure_permission() {
                 return;
             }
             self.capture_mode.set(mode);
+            if mode == Mode::Scroll && !crate::scroll::has_permission(self.mtm) {
+                return;
+            }
             self.purpose.set(match mode {
+                Mode::Scroll => Purpose::Scroll,
                 Mode::Text => Purpose::Text,
                 Mode::Measure => Purpose::Freeze,
                 _ => Purpose::Shot,
             });
             match mode {
                 Mode::Area | Mode::Text => self.start_area(),
+                Mode::Scroll => self.start_area_or_window(),
                 Mode::Window => self.start_window(),
                 _ => self.capture_screen(),
             }
@@ -301,10 +332,17 @@ impl App {
             picker::pick(|picked| with(|a| a.color_picked(picked)));
             return;
         }
-        if mode == Mode::Last
-            && let Err(message) = crate::editor::open_last(self.mtm)
-        {
-            self.toast.show(&format!("Dernière capture : {message}"));
+        if mode == Mode::Last {
+            // La plus récente de l'historique, avec ses annotations s'il y en a ;
+            // sans historique, le dernier projet annoté.
+            match crate::history::latest() {
+                Some((entry, png)) => self.annotate_capture(&entry, Some(png)),
+                None => {
+                    if let Err(message) = crate::editor::open_last(self.mtm) {
+                        self.toast.show(&format!("Dernière capture : {message}"));
+                    }
+                }
+            }
         }
     }
 
@@ -471,6 +509,8 @@ impl App {
             hide_desktop_icons: prefs::hide_desktop_icons(),
             thumbnail_corner: prefs::thumbnail_corner(),
             capture_sound: prefs::capture_sound(),
+            scroll_speed: prefs::scroll_speed(),
+            scroll_max: prefs::scroll_max_height(),
             retention: prefs::retention(),
             history_count: crate::history::count(),
             pinned_count: crate::history::pinned_count(),
@@ -623,6 +663,13 @@ enum Selecting {
         windows: Vec<WindowInfo>,
         hover: Option<usize>,
     },
+    /// Au choix (capture défilante) : un clic prend la fenêtre survolée, un
+    /// glisser trace une zone.
+    AreaOrWindow {
+        start: Option<(f64, f64)>,
+        windows: Vec<WindowInfo>,
+        hover: Option<usize>,
+    },
 }
 
 /// À quoi sert une capture.
@@ -634,6 +681,8 @@ enum Purpose {
     Text,
     /// L'écran figé pour la mesure (⌃⌥M).
     Freeze,
+    /// Une image de la capture défilante en cours.
+    Scroll,
 }
 
 /// Ce qu'il reste à capturer une fois le calque retiré de l'écran.
@@ -743,6 +792,29 @@ impl App {
         self.overlay.set_selection(None, None);
     }
 
+    /// Capture défilante : pointer une fenêtre (clic) ou tracer une zone.
+    fn start_area_or_window(&self) {
+        let windows = windows::on_screen(main_height(self.mtm));
+        *self.selecting.borrow_mut() = Selecting::AreaOrWindow {
+            start: None,
+            windows,
+            hover: None,
+        };
+        self.overlay.show(|event| with(|a| a.overlay_event(event)));
+        let mouse = objc2_app_kit::NSEvent::mouseLocation();
+        self.overlay_event(toolbox_kit::screen_overlay::OverlayEvent::Moved(mouse));
+    }
+
+    /// Le cadre de la fenêtre, sans déborder de son écran.
+    fn on_its_screen(&self, rect: nff_core::geometry::Rect) -> nff_core::geometry::Rect {
+        let center = (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
+        objc2_app_kit::NSScreen::screens(self.mtm)
+            .iter()
+            .map(|s| to_rect(s.frame()))
+            .find(|f| f.contains(center))
+            .map_or(rect, |f| rect.clamped(&f))
+    }
+
     fn start_window(&self) {
         let windows = windows::on_screen(main_height(self.mtm));
         *self.selecting.borrow_mut() = Selecting::Window {
@@ -767,6 +839,10 @@ impl App {
         self.pending.set(Some(pending));
         *self.capture_timer.borrow_mut() = Some(system::after(SETTLE_SECONDS, || {
             with(|a| match a.pending.take() {
+                // Capture défilante : la zone choisie lance la session (calque parti).
+                Some(Pending::Rect(rect)) if a.purpose.get() == Purpose::Scroll => {
+                    crate::scroll::start(a.mtm, rect, main_height(a.mtm));
+                }
                 // La mesure et le texte gardent l'écran tel quel.
                 Some(Pending::Rect(rect))
                     if prefs::hide_desktop_icons() && a.purpose.get() == Purpose::Shot =>
@@ -826,6 +902,60 @@ impl App {
                     }
                     _ => {}
                 },
+                Selecting::AreaOrWindow {
+                    start,
+                    windows,
+                    hover,
+                } => match event {
+                    // Survol : la fenêtre sous le pointeur, prête au clic.
+                    E::Moved(p) if start.is_none() => {
+                        let found = windows.iter().position(|w| w.rect.contains((p.x, p.y)));
+                        if found != *hover {
+                            *hover = found;
+                            match found.map(|i| self.on_its_screen(windows[i].rect)) {
+                                Some(rect) => self.overlay.set_selection(
+                                    Some(to_ns(rect)),
+                                    Some(&format!(
+                                        "Fenêtre {} · clic, ou glisser pour une zone",
+                                        rect.size_label()
+                                    )),
+                                ),
+                                None => self.overlay.set_selection(None, None),
+                            }
+                        }
+                    }
+                    E::Down(p) => *start = Some((p.x, p.y)),
+                    E::Dragged(p) | E::Up(p) => {
+                        let Some(origin) = *start else { return };
+                        let mut rect = nff_core::geometry::Rect::from_drag(origin, (p.x, p.y));
+                        if let Some(screen) = objc2_app_kit::NSScreen::screens(self.mtm)
+                            .iter()
+                            .find(|s| to_rect(s.frame()).contains(origin))
+                        {
+                            rect = rect.clamped(&to_rect(screen.frame()));
+                        }
+                        let up = matches!(event, E::Up(_));
+                        match (up, rect.is_tiny()) {
+                            (false, _) => {
+                                *hover = None;
+                                self.overlay
+                                    .set_selection(Some(to_ns(rect)), Some(&rect.size_label()));
+                            }
+                            (true, false) => finish = Some(Pending::Rect(rect)),
+                            // Un simple clic : la fenêtre survolée, s'il y en a une.
+                            (true, true) => match hover.and_then(|i| windows.get(i)) {
+                                Some(window) => {
+                                    finish = Some(Pending::Rect(self.on_its_screen(window.rect)));
+                                }
+                                None => {
+                                    *start = None;
+                                    self.overlay.set_selection(None, None);
+                                }
+                            },
+                        }
+                    }
+                    _ => {}
+                },
                 Selecting::Window { windows, hover } => match event {
                     E::Moved(p) | E::Dragged(p) => {
                         let found = windows.iter().position(|w| w.rect.contains((p.x, p.y)));
@@ -862,6 +992,16 @@ impl App {
 
     /// Résultat d'une capture (fil principal).
     fn capture_done(&self, result: Result<Shot, String>) {
+        if crate::scroll::is_active() {
+            match &result {
+                Ok(shot) => crate::scroll::frame(&shot.image),
+                Err(message) => {
+                    tracing::warn!(%message, "image de la capture défilante impossible");
+                    crate::scroll::stop(false);
+                }
+            }
+            return;
+        }
         let mut shot = match result {
             Ok(shot) => shot,
             Err(message) => {
@@ -889,6 +1029,7 @@ impl App {
                 self.start_measure(&shot);
                 return;
             }
+            Purpose::Scroll => {}
         }
         if let Some(sound) = prefs::capture_sound() {
             toolbox_kit::sounds::play(&sound);
@@ -1190,6 +1331,25 @@ impl App {
     /// Glissée vers une autre app : la vignette a fait son travail.
     pub fn thumbnail_dragged(&self) {
         self.close_thumbnail();
+    }
+}
+
+// --- Capture défilante (J7) -------------------------------------------------------
+
+impl App {
+    /// L'image assemblée : elle suit le chemin d'une capture ordinaire.
+    pub fn scroll_done(
+        &self,
+        image: objc2_core_foundation::CFRetained<objc2_core_graphics::CGImage>,
+        points: objc2_foundation::NSSize,
+    ) {
+        self.purpose.set(Purpose::Shot);
+        self.capture_mode.set(Mode::Scroll);
+        self.capture_done(Ok(Shot {
+            image,
+            points,
+            elapsed_ms: 0.0,
+        }));
     }
 }
 

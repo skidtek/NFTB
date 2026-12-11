@@ -26,6 +26,14 @@ pub struct Base<'a> {
     pub scale: f64,
 }
 
+fn intersection(a: NSRect, b: NSRect) -> Option<NSRect> {
+    let x0 = a.origin.x.max(b.origin.x);
+    let y0 = a.origin.y.max(b.origin.y);
+    let x1 = (a.origin.x + a.size.width).min(b.origin.x + b.size.width);
+    let y1 = (a.origin.y + a.size.height).min(b.origin.y + b.size.height);
+    (x1 > x0 && y1 > y0).then(|| NSRect::new(NSPoint::new(x0, y0), NSSize::new(x1 - x0, y1 - y0)))
+}
+
 fn ns_rect(f: Frame) -> NSRect {
     NSRect::new(NSPoint::new(f.x, f.y), NSSize::new(f.width, f.height))
 }
@@ -254,7 +262,7 @@ pub fn draw_item(base: &Base, item: &Item) {
             path.stroke();
         }
         Shape::Blur { frame, pixelate } => draw_blur(base, *frame, *pixelate, item.width),
-        Shape::Number { center, value } => {
+        Shape::Number { center, value, .. } => {
             let r = number_radius(item.width);
             let disc = NSBezierPath::bezierPathWithOvalInRect(NSRect::new(
                 NSPoint::new(center.x - r, center.y - r),
@@ -284,12 +292,40 @@ pub fn draw_item(base: &Base, item: &Item) {
 }
 
 /// Le document : image, objets, et (à l'écran) sélection et recadrage.
-pub fn draw_document(base: &Base, doc: &Document, live: Option<&Item>, selected: Option<usize>) {
-    draw_image(
-        base.image,
-        NSRect::new(NSPoint::ZERO, NSSize::new(doc.width, doc.height)),
-        None,
-    );
+/// `visible` : la partie à redessiner (vue retournée, origine en haut). Seule
+/// cette partie de l'image est dessinée : une capture défilante de plusieurs
+/// milliers de points reste fluide. `None` : tout (export).
+pub fn draw_document(
+    base: &Base,
+    doc: &Document,
+    live: Option<&Item>,
+    selected: Option<usize>,
+    visible: Option<NSRect>,
+) {
+    let whole = NSRect::new(NSPoint::ZERO, NSSize::new(doc.width, doc.height));
+    match visible.map(|v| intersection(v, whole)) {
+        Some(Some(part)) => {
+            // L'image, elle, a son origine en bas.
+            let from = NSRect::new(
+                NSPoint::new(part.origin.x, doc.height - part.origin.y - part.size.height),
+                part.size,
+            );
+            // SAFETY: image valide, rectangles en points dans ses limites.
+            unsafe {
+                base.image
+                    .drawInRect_fromRect_operation_fraction_respectFlipped_hints(
+                        part,
+                        from,
+                        NSCompositingOperation::SourceOver,
+                        1.0,
+                        true,
+                        None,
+                    )
+            };
+        }
+        Some(None) => {}
+        None => draw_image(base.image, whole, None),
+    }
     for item in doc.items.iter().chain(live) {
         draw_item(base, item);
     }
@@ -400,7 +436,7 @@ pub fn export(base: &Base, doc: &Document) -> Option<objc2_core_foundation::CFRe
     let graphics = NSGraphicsContext::graphicsContextWithCGContext_flipped(&context, true);
     let previous = NSGraphicsContext::currentContext();
     NSGraphicsContext::setCurrentContext(Some(&graphics));
-    draw_document(base, doc, None, None);
+    draw_document(base, doc, None, None, None);
     graphics.flushGraphics();
     NSGraphicsContext::setCurrentContext(previous.as_deref());
     CGBitmapContextCreateImage(Some(&context))

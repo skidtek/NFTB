@@ -227,6 +227,71 @@ pub fn prepared(
     CGBitmapContextCreateImage(Some(&context))
 }
 
+/// Pixels RGBA 8 bits de l'image, dans son propre espace de couleur.
+pub fn rgba(image: &CGImage) -> Option<(Vec<u8>, usize, usize)> {
+    use objc2_core_graphics::{CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo};
+    let (width, height) = pixel_size(image);
+    let space = CGImage::color_space(Some(image))
+        .filter(|s| CGColorSpace::supports_output(s))
+        .or_else(CGColorSpace::new_device_rgb)?;
+    let mut data = vec![0u8; width * height * 4];
+    // SAFETY: tampon de `width × height × 4` octets, vivant pendant le dessin.
+    let context = unsafe {
+        CGBitmapContextCreate(
+            data.as_mut_ptr().cast(),
+            width,
+            height,
+            8,
+            width * 4,
+            Some(&space),
+            CGImageAlphaInfo::PremultipliedLast.0,
+        )
+    }?;
+    CGContext::draw_image(
+        Some(&context),
+        CGRect::new(
+            CGPoint::new(0.0, 0.0),
+            CGSize::new(width as f64, height as f64),
+        ),
+        Some(image),
+    );
+    drop(context);
+    Some((data, width, height))
+}
+
+/// L'inverse : une image à partir de pixels RGBA 8 bits (`space` : celui d'origine).
+pub fn from_rgba(
+    data: &[u8],
+    width: usize,
+    height: usize,
+    space: Option<&objc2_core_graphics::CGColorSpace>,
+) -> Option<CFRetained<CGImage>> {
+    use objc2_core_graphics::{
+        CGBitmapContextCreate, CGBitmapContextCreateImage, CGColorSpace, CGImageAlphaInfo,
+    };
+    if data.len() != width * height * 4 || width == 0 || height == 0 {
+        return None;
+    }
+    let fallback = CGColorSpace::new_device_rgb()?;
+    let mut copy = data.to_vec();
+    // SAFETY: tampon de `width × height × 4` octets, vivant jusqu'à la copie de l'image.
+    let context = unsafe {
+        CGBitmapContextCreate(
+            copy.as_mut_ptr().cast(),
+            width,
+            height,
+            8,
+            width * 4,
+            Some(space.unwrap_or(&fallback)),
+            CGImageAlphaInfo::PremultipliedLast.0,
+        )
+    }?;
+    let image = CGBitmapContextCreateImage(Some(&context));
+    drop(context);
+    drop(copy);
+    image
+}
+
 /// Relit une image enregistrée par NFF (historique, projet).
 pub fn load(path: &std::path::Path) -> Option<CFRetained<CGImage>> {
     let rep = objc2_app_kit::NSImageRep::imageRepWithContentsOfFile(

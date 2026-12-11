@@ -6,7 +6,7 @@
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
-use nff_core::annotate::{Document, Frame, History, Item, Point, Rgba, Shape, Tool};
+use nff_core::annotate::{Document, Frame, History, Item, Numbering, Point, Rgba, Shape, Tool};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, NSObject};
 use objc2::{AnyThread, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
@@ -15,9 +15,9 @@ use objc2_app_kit::{
     NSColorWell, NSControlStateValueOff, NSControlStateValueOn, NSEvent, NSEventModifierFlags,
     NSImage, NSMenu, NSMenuDelegate, NSMenuItem, NSPopUpButton, NSResponder, NSScrollView,
     NSSegmentSwitchTracking, NSSegmentedControl, NSSharingServicePickerDelegate,
-    NSSharingServicePickerToolbarItemDelegate, NSTextField, NSToolbar, NSToolbarDelegate,
-    NSToolbarDisplayMode, NSToolbarItem, NSToolbarItemStyle, NSView, NSWindow, NSWindowDelegate,
-    NSWindowStyleMask, NSWindowToolbarStyle,
+    NSSharingServicePickerToolbarItemDelegate, NSStackView, NSStepper, NSTextField, NSToolbar,
+    NSToolbarDelegate, NSToolbarDisplayMode, NSToolbarItem, NSToolbarItemStyle, NSView, NSWindow,
+    NSWindowDelegate, NSWindowStyleMask, NSWindowToolbarStyle,
 };
 use objc2_core_foundation::CFRetained;
 use objc2_core_graphics::CGImage;
@@ -91,6 +91,8 @@ struct State {
     color: Rgba,
     width: f64,
     filled: bool,
+    /// Suite des pastilles, une par couleur (champ Numéro, ⌥↓ pour 1).
+    numbering: Numbering,
     selected: Option<usize>,
     drag: Drag,
     /// Objet en cours de tracé (ou recadrage en cours).
@@ -101,8 +103,16 @@ struct State {
     cg: CFRetained<CGImage>,
     scale: f64,
     project: PathBuf,
-    /// Champ de saisie d'un texte, et où il ira.
-    text: Option<(Retained<NSTextField>, Point)>,
+    /// Texte en cours de saisie.
+    text: Option<TextEdit>,
+}
+
+/// Champ de saisie d'un texte, où il ira, et le texte posé qu'il modifie
+/// (retiré du document le temps de la saisie, avec sa place).
+struct TextEdit {
+    field: Retained<NSTextField>,
+    origin: Point,
+    original: Option<(usize, Item)>,
 }
 
 struct Editor {
@@ -122,6 +132,8 @@ thread_local! {
     static TARGET: RefCell<Option<Retained<EditorTarget>>> = const { RefCell::new(None) };
     /// Contrôles de la barre d'outils, par identifiant d'élément.
     static TOOLBAR_VIEWS: RefCell<Vec<(&'static str, Retained<NSView>)>> = const { RefCell::new(Vec::new()) };
+    /// Champ et flèches du prochain numéro de pastille.
+    static NUMBER_CONTROLS: RefCell<Option<(Retained<NSTextField>, Retained<NSStepper>)>> = const { RefCell::new(None) };
 }
 
 // --- Barre d'outils : identifiants et libellés --------------------------------------
@@ -131,11 +143,13 @@ const ITEM_COLOR: &str = "nff.color";
 const ITEM_WIDTH: &str = "nff.width";
 const ITEM_FILLED: &str = "nff.filled";
 const ITEM_CROP: &str = "nff.crop";
+const ITEM_NUMBER: &str = "nff.number";
 const ITEM_ZOOM: &str = "nff.zoom";
 const ITEM_HISTORY: &str = "nff.history";
 const ITEM_SHARE: &str = "nff.share";
 const ITEM_COPY: &str = "nff.copy";
 const ITEM_SAVE: &str = "nff.save";
+const ITEM_SIDEBAR: &str = "nff.sidebar";
 
 /// Libellé (barre personnalisée, palette) et symbole de remplacement de chaque élément.
 fn item_info(id: &str) -> Option<(&'static str, &'static str)> {
@@ -145,11 +159,13 @@ fn item_info(id: &str) -> Option<(&'static str, &'static str)> {
         ITEM_WIDTH => ("Épaisseur", "lineweight"),
         ITEM_FILLED => ("Rempli", "square.fill"),
         ITEM_CROP => ("Recadrer", "crop"),
+        ITEM_NUMBER => ("Numéro", "number"),
         ITEM_ZOOM => ("Zoom", "plus.magnifyingglass"),
         ITEM_HISTORY => ("Annuler / Rétablir", "arrow.uturn.backward"),
         ITEM_SHARE => ("Partager", "square.and.arrow.up"),
         ITEM_COPY => ("Copier", "doc.on.doc"),
         ITEM_SAVE => ("Enregistrer", "square.and.arrow.down"),
+        ITEM_SIDEBAR => ("Historique", "sidebar.left"),
         _ => return None,
     })
 }
@@ -158,10 +174,12 @@ fn item_info(id: &str) -> Option<(&'static str, &'static str)> {
 fn default_items() -> Vec<&'static str> {
     // Espaces : identifiants système (NSToolbarFlexibleSpaceItemIdentifier…).
     vec![
+        ITEM_SIDEBAR,
         ITEM_TOOLS,
         ITEM_COLOR,
         ITEM_WIDTH,
         ITEM_FILLED,
+        ITEM_NUMBER,
         ITEM_CROP,
         "NSToolbarFlexibleSpaceItem",
         ITEM_ZOOM,
@@ -215,6 +233,22 @@ fn make_item(
         .flatten();
     match (id, view) {
         (_, Some(view)) => item.setView(Some(&view)),
+        (ITEM_SIDEBAR, None) => {
+            item.setImage(
+                NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                    &ns(symbol),
+                    Some(&ns(label)),
+                )
+                .as_deref(),
+            );
+            item.setBordered(true);
+            item.setToolTip(Some(&ns("Afficher ou masquer l'historique (⌃⌘S)")));
+            // SAFETY: la cible vit aussi longtemps que l'app ; l'action existe.
+            unsafe {
+                item.setTarget(Some(target));
+                item.setAction(Some(sel!(toggleHistory:)));
+            }
+        }
         (ITEM_COPY | ITEM_SAVE, None) => {
             item.setImage(
                 NSImage::imageWithSystemSymbolName_accessibilityDescription(
@@ -262,7 +296,47 @@ fn make_item(
     if live && id == ITEM_CROP {
         item.setHidden(true);
     }
+    // Le numéro n'apparaît qu'avec l'outil Numéros.
+    if live && id == ITEM_NUMBER {
+        let numbering = with_editor(|e| e.state.tool == Tool::Number).unwrap_or(false);
+        item.setHidden(!numbering);
+    }
     Some(item)
+}
+
+/// Champ du prochain numéro de pastille, avec ses flèches (⌥ + flèche du bas : 1).
+fn number_control(mtm: MainThreadMarker, target: &EditorTarget) -> Retained<NSView> {
+    let field = NSTextField::textFieldWithString(&ns("1"), mtm);
+    field.setAlignment(objc2_app_kit::NSTextAlignment::Right);
+    field.setToolTip(Some(&ns(
+        "Numéro de la prochaine pastille, pour la couleur en cours (chaque couleur a sa suite)",
+    )));
+    let stepper = NSStepper::new(mtm);
+    stepper.setMinValue(1.0);
+    stepper.setMaxValue(999.0);
+    stepper.setIntValue(1);
+    stepper.setAutorepeat(true);
+    stepper.setToolTip(Some(&ns(
+        "Numéro suivant ou précédent ; ⌥ + flèche du bas : repartir de 1",
+    )));
+    // SAFETY: la cible vit aussi longtemps que l'éditeur (TARGET).
+    unsafe {
+        field.setTarget(Some(target));
+        field.setAction(Some(sel!(numberTyped:)));
+        stepper.setTarget(Some(target));
+        stepper.setAction(Some(sel!(numberStepped:)));
+    }
+    field
+        .widthAnchor()
+        .constraintEqualToConstant(40.0)
+        .setActive(true);
+    let row = NSStackView::stackViewWithViews(
+        &NSArray::from_slice(&[&*field as &NSView, &*stepper]),
+        mtm,
+    );
+    row.setSpacing(2.0);
+    NUMBER_CONTROLS.with(|c| *c.borrow_mut() = Some((field, stepper)));
+    Retained::into_super(row)
 }
 
 fn with_editor<R>(f: impl FnOnce(&mut Editor) -> R) -> Option<R> {
@@ -296,6 +370,14 @@ define_class!(
     struct Canvas;
 
     impl Canvas {
+        // La molette est interceptée (zoom ⌥) puis rendue à AppKit : le
+        // « défilement réactif » de macOS (bords préparés d'avance, suivi fluide du
+        // trackpad) reste possible. Sans cette déclaration, AppKit le coupe.
+        #[unsafe(method(isCompatibleWithResponsiveScrolling))]
+        fn compatible_with_responsive_scrolling() -> bool {
+            true
+        }
+
         #[unsafe(method(isFlipped))]
         fn is_flipped(&self) -> bool {
             true
@@ -330,14 +412,24 @@ define_class!(
         }
 
         #[unsafe(method(drawRect:))]
-        fn draw_rect(&self, _dirty: NSRect) {
-            with_editor(|e| e.draw());
+        fn draw_rect(&self, dirty: NSRect) {
+            let started = std::time::Instant::now();
+            with_editor(|e| e.draw(dirty));
+            if std::env::var_os("NFF_DEV_PAN").is_some() {
+                tracing::info!(
+                    ms = started.elapsed().as_secs_f64() * 1000.0,
+                    hauteur = dirty.size.height.round(),
+                    largeur = dirty.size.width.round(),
+                    "dessin"
+                );
+            }
         }
 
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
             let p = self.convertPoint_fromView(event.locationInWindow(), None);
-            with_editor(|e| e.mouse_down(p));
+            let clicks = event.clickCount();
+            with_editor(|e| e.mouse_down(p, clicks));
         }
 
         #[unsafe(method(mouseDragged:))]
@@ -507,11 +599,19 @@ define_class!(
         // Éditeur fermé : NFF redevient une app de barre des menus.
         #[unsafe(method(windowWillClose:))]
         fn window_will_close(&self, _notification: &objc2_foundation::NSNotification) {
+            // Un texte en cours de saisie est gardé.
+            with_editor(Editor::commit_text);
+            crate::history::close_sidebar();
             leave_editor_mode(MainThreadMarker::from(self));
         }
     }
 
     impl EditorTarget {
+        #[unsafe(method(toggleHistory:))]
+        fn toggle_history(&self, _sender: Option<&AnyObject>) {
+            toggle_sidebar();
+        }
+
         #[unsafe(method(toolChanged:))]
         fn tool_changed(&self, sender: &NSSegmentedControl) {
             if let Some(tool) = Tool::ALL.get(sender.selectedSegment().max(0) as usize).copied() {
@@ -533,6 +633,32 @@ define_class!(
             if let Some((width, _)) = WIDTHS.get(sender.indexOfSelectedItem().max(0) as usize).copied() {
                 with_editor(|e| e.set_width(width));
             }
+        }
+
+        #[unsafe(method(restartNumbers:))]
+        fn restart_numbers(&self, _sender: Option<&AnyObject>) {
+            with_editor(Editor::restart_numbers);
+        }
+
+        #[unsafe(method(numberStepped:))]
+        fn number_stepped(&self, sender: &NSStepper) {
+            let wanted = sender.intValue().max(1) as u32;
+            // ⌥ + flèche du bas : retour à 1, quel que soit le numéro.
+            let option = NSEvent::modifierFlags_class().contains(NSEventModifierFlags::Option);
+            with_editor(|e| {
+                let current = e.current_number();
+                e.set_next_number(if option && wanted < current { 1 } else { wanted });
+            });
+        }
+
+        #[unsafe(method(numberTyped:))]
+        fn number_typed(&self, sender: &NSTextField) {
+            let typed = sender.stringValue().to_string();
+            with_editor(|e| match typed.trim().parse::<u32>() {
+                Ok(value) => e.set_next_number(value),
+                // Saisie illisible : le champ reprend le numéro en cours.
+                Err(_) => e.show_number(),
+            });
         }
 
         #[unsafe(method(filledChanged:))]
@@ -697,8 +823,44 @@ fn show(mtm: MainThreadMarker, cg: CFRetained<CGImage>, doc: Document, project: 
     let points = NSSize::new(doc.width, doc.height);
     let image = NSImage::initWithCGImage_size(NSImage::alloc(), &cg, points);
     let scale = CGImage::width(Some(&cg)) as f64 / doc.width.max(1.0);
-    // Une seule fenêtre d'éditeur : la précédente laisse la place.
-    with_editor(|e| e.window.close());
+    // Éditeur déjà ouvert : la nouvelle image prend la place de l'autre dans la même
+    // fenêtre (passer d'une capture à l'autre dans l'historique est instantané).
+    let name = project
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let reused = with_editor(|e| {
+        // Texte en cours de saisie : gardé dans le projet qu'on quitte.
+        e.commit_text();
+        let st = &mut e.state;
+        st.doc = doc.clone();
+        st.history = History::default();
+        st.selected = None;
+        st.drag = Drag::None;
+        st.live = None;
+        st.crop_selection = None;
+        st.image = image.clone();
+        st.cg = cg.clone();
+        st.scale = scale;
+        st.project = project.clone();
+        e.window.setTitle(&ns(&name));
+        e.window.clone()
+    });
+    if let Some(window) = reused {
+        crate::history::set_sidebar_current(&name);
+        with_editor(|e| {
+            e.set_crop_selection(None);
+            e.sync_canvas(true);
+            if crate::prefs::editor_actual_size() {
+                e.set_zoom(1.0);
+            }
+            e.scroll_to_top();
+            e.canvas.setNeedsDisplay(true);
+        });
+        bring_to_front(mtm, &window);
+        return;
+    }
+    let previous: Option<NSRect> = None;
     let target = target(mtm);
     let (window, canvas, scroll, tools, color, zoom_control) =
         build_window(mtm, &target, points, &project);
@@ -718,6 +880,7 @@ fn show(mtm: MainThreadMarker, cg: CFRetained<CGImage>, doc: Document, project: 
         color: Rgba::RED,
         width: 4.0,
         filled: false,
+        numbering: Numbering::default(),
         selected: None,
         drag: Drag::None,
         live: None,
@@ -740,6 +903,9 @@ fn show(mtm: MainThreadMarker, cg: CFRetained<CGImage>, doc: Document, project: 
             state,
         });
     });
+    if let Some(frame) = previous {
+        window.setFrame_display(frame, false);
+    }
     enter_editor_mode(mtm, &target);
     bring_to_front(mtm, &window);
     // Le passage en app ordinaire n'est pas immédiat : on insiste un instant après.
@@ -758,7 +924,13 @@ fn show(mtm: MainThreadMarker, cg: CFRetained<CGImage>, doc: Document, project: 
         if crate::prefs::editor_actual_size() {
             e.set_zoom(1.0);
         }
+        // Une image plus grande que la fenêtre (capture défilante) s'ouvre en haut à gauche.
+        e.scroll_to_top();
     });
+    // Développement : défilement simulé (mesure de la fluidité du dessin).
+    if std::env::var_os("NFF_DEV_PAN").is_some() {
+        std::mem::forget(toolbox_kit::system::after(1.0, dev_pan));
+    }
 }
 
 /// Ce que construit `build_window` : fenêtre, toile, vue défilante, outils,
@@ -876,6 +1048,7 @@ fn build_window(
             ),
         )
     };
+    let number = number_control(mtm, target);
     filled.setState(NSControlStateValueOff);
     filled.setToolTip(Some(&ns("Formes pleines ; flou devient pixellisation")));
     // ↩ applique le recadrage : bouton par défaut de la fenêtre.
@@ -926,6 +1099,7 @@ fn build_window(
                 Retained::into_super(Retained::into_super(filled)),
             ),
             (ITEM_CROP, Retained::into_super(Retained::into_super(crop))),
+            (ITEM_NUMBER, number),
             (
                 ITEM_ZOOM,
                 Retained::into_super(Retained::into_super(zoom.clone())),
@@ -990,19 +1164,98 @@ fn build_window(
         .unwrap_or_default();
     window.setTitle(&ns(&name));
     window.setSubtitle(&ns("Annoter"));
-    window.setContentView(Some(&scroll));
+    // Historique à gauche (masquable, ⌃⌘S), l'image à droite.
+    let sidebar = crate::history::sidebar(mtm, &name);
+    sidebar
+        .widthAnchor()
+        .constraintGreaterThanOrEqualToConstant(200.0)
+        .setActive(true);
+    let split = objc2_app_kit::NSSplitView::new(mtm);
+    split.setVertical(true);
+    split.setDividerStyle(objc2_app_kit::NSSplitViewDividerStyle::Thin);
+    split.addSubview(&sidebar);
+    split.addSubview(&scroll);
+    // La barre latérale garde sa largeur quand la fenêtre change de taille.
+    split.setHoldingPriority_forSubviewAtIndex(260.0, 0);
+    split.setHoldingPriority_forSubviewAtIndex(240.0, 1);
+    sidebar.setHidden(!crate::prefs::editor_shows_history());
+    window.setContentView(Some(&split));
+    if !sidebar.isHidden() {
+        split.setPosition_ofDividerAtIndex(260.0, 0);
+    }
     window.setContentMinSize(NSSize::new(640.0, 360.0));
     // Vraie barre d'outils macOS, personnalisable (clic droit > Personnaliser).
-    let toolbar = NSToolbar::initWithIdentifier(NSToolbar::alloc(mtm), &ns("nff.editor"));
+    let toolbar = NSToolbar::initWithIdentifier(NSToolbar::alloc(mtm), &ns("nff.editor.2"));
     toolbar.setDelegate(Some(objc2::runtime::ProtocolObject::from_ref(target)));
     toolbar.setAllowsUserCustomization(true);
     toolbar.setAutosavesConfiguration(true);
     toolbar.setDisplayMode(NSToolbarDisplayMode::IconOnly);
     window.setToolbarStyle(NSWindowToolbarStyle::Unified);
     window.setToolbar(Some(&toolbar));
+    // Une barre personnalisée avant l'arrivée du numéro ne le contient pas :
+    // on l'ajoute une fois, devant « Recadrer ».
+    if !crate::prefs::number_item_offered() {
+        crate::prefs::set_number_item_offered();
+        let items = toolbar.items();
+        let ids: Vec<String> = items
+            .iter()
+            .map(|item| item.itemIdentifier().to_string())
+            .collect();
+        if !ids.iter().any(|id| id == ITEM_NUMBER) {
+            let at = ids
+                .iter()
+                .position(|id| id == ITEM_CROP)
+                .unwrap_or(ids.len());
+            toolbar.insertItemWithItemIdentifier_atIndex(&ns(ITEM_NUMBER), at as isize);
+        }
+    }
     window.setDelegate(Some(objc2::runtime::ProtocolObject::from_ref(target)));
     window.center();
     (window, canvas, scroll, tools, color, zoom)
+}
+
+/// Montre ou cache l'historique à gauche ; le choix est retenu.
+fn toggle_sidebar() {
+    let Some(window) = with_editor(|e| e.window.clone()) else {
+        return;
+    };
+    let Some(split) = window
+        .contentView()
+        .and_then(|v| v.downcast::<objc2_app_kit::NSSplitView>().ok())
+    else {
+        return;
+    };
+    let Some(sidebar) = split.subviews().iter().next() else {
+        return;
+    };
+    let show = sidebar.isHidden();
+    sidebar.setHidden(!show);
+    split.adjustSubviews();
+    if show {
+        split.setPosition_ofDividerAtIndex(260.0, 0);
+    }
+    crate::prefs::set_editor_shows_history(show);
+}
+
+fn dev_pan() {
+    thread_local! {
+        static STEPS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    }
+    thread_local! {
+        static LAST: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+    }
+    let now = std::time::Instant::now();
+    if let Some(last) = LAST.with(|l| l.replace(Some(now))) {
+        tracing::info!(
+            ms = now.duration_since(last).as_secs_f64() * 1000.0,
+            "intervalle"
+        );
+    }
+    let n = STEPS.with(|s| s.replace(s.get() + 1));
+    if n < 60 {
+        with_editor(|e| e.pan(0.0, -40.0));
+        std::mem::forget(toolbox_kit::system::after(0.03, dev_pan));
+    }
 }
 
 // --- Barre des menus de l'éditeur ---------------------------------------------------
@@ -1035,6 +1288,13 @@ fn enter_editor_mode(mtm: MainThreadMarker, target: &EditorTarget) {
         cmd | NSEventModifierFlags::Option,
     ));
     let view = NSMenu::new(mtm);
+    view.addItem(&item(
+        "Afficher ou masquer l'historique",
+        sel!(toggleHistory:),
+        "s",
+        cmd | NSEventModifierFlags::Control,
+    ));
+    view.addItem(&objc2_app_kit::NSMenuItem::separatorItem(mtm));
     view.addItem(&item("Zoom avant", sel!(zoomIn:), "+", cmd));
     view.addItem(&item("Zoom arrière", sel!(zoomOut:), "-", cmd));
     view.addItem(&item("Taille réelle", sel!(zoomActual:), "0", cmd));
@@ -1052,6 +1312,13 @@ fn enter_editor_mode(mtm: MainThreadMarker, target: &EditorTarget) {
         entry.setTag(i as isize);
         tools.addItem(&entry);
     }
+    tools.addItem(&NSMenuItem::separatorItem(mtm));
+    tools.addItem(&item(
+        "Recommencer les numéros à 1 (⌥↓)",
+        sel!(restartNumbers:),
+        "",
+        NSEventModifierFlags::empty(),
+    ));
     main_menu::add_menu(mtm, "Fichier", &file);
     main_menu::add_menu(mtm, "Présentation", &view);
     main_menu::add_menu(mtm, "Outils", &tools);
@@ -1159,6 +1426,8 @@ fn shape_name(shape: &Shape) -> &'static str {
 
 fn exported() -> Option<(CFRetained<CGImage>, NSSize)> {
     with_editor(|e| {
+        // Un texte en cours de saisie fait partie de l'image.
+        e.commit_text();
         let s = &e.state;
         let base = Base {
             image: &s.image,
@@ -1326,6 +1595,17 @@ impl Editor {
     }
 
     /// Déplace la vue de (dx, dy) points d'écran, comme une main qui tire l'image.
+    fn scroll_to_top(&self) {
+        let clip = self.scroll.contentView();
+        let mut bounds = clip.bounds();
+        // Par le haut et par la gauche : on lit une capture comme une page.
+        bounds.origin.x = f64::MIN;
+        bounds.origin.y = if clip.isFlipped() { f64::MIN } else { f64::MAX };
+        let origin = clip.constrainBoundsRect(bounds).origin;
+        clip.scrollToPoint(origin);
+        self.scroll.reflectScrolledClipView(&clip);
+    }
+
     fn pan(&self, dx: f64, dy: f64) {
         let clip = self.scroll.contentView();
         let zoom = self.zoom().max(0.01);
@@ -1363,7 +1643,7 @@ impl Editor {
             .setLabel_forSegment(&ns(&format!("{percent} %")), 1);
     }
 
-    fn draw(&self) {
+    fn draw(&self, dirty: NSRect) {
         let Some(context) = objc2_app_kit::NSGraphicsContext::currentContext() else {
             return;
         };
@@ -1384,7 +1664,7 @@ impl Editor {
             cg: &st.cg,
             scale: st.scale,
         };
-        render::draw_document(&base, &st.doc, st.live.as_ref(), st.selected);
+        render::draw_document(&base, &st.doc, st.live.as_ref(), st.selected, Some(dirty));
         if let Some(selection) = st.crop_selection {
             render::draw_crop_selection(self.visible(), selection, self.zoom());
         }
@@ -1418,6 +1698,8 @@ impl Editor {
         // Recadrage appliqué, annulé ou rétabli : la toile suit.
         self.sync_canvas(false);
         self.canvas.setNeedsDisplay(true);
+        // Pastille posée, supprimée, annulée : le prochain numéro suit.
+        self.show_number();
     }
 
     /// Enregistre le projet (objets en JSON) après chaque changement.
@@ -1439,14 +1721,53 @@ impl Editor {
         }
         self.state.tool = tool;
         self.state.selected = None;
+        if let Some(item) = self.toolbar_item(ITEM_NUMBER) {
+            item.setHidden(tool != Tool::Number);
+        }
         if let Some(i) = Tool::ALL.iter().position(|t| *t == tool) {
             self.tools.setSelectedSegment(i as isize);
         }
         self.redraw();
     }
 
+    /// La prochaine pastille de la couleur en cours porte 1 (⌥↓, menu Outils).
+    fn restart_numbers(&mut self) {
+        if self.state.tool != Tool::Number {
+            self.set_tool(Tool::Number);
+        }
+        self.set_next_number(1);
+    }
+
+    /// Numéro de la prochaine pastille de la couleur en cours.
+    fn current_number(&self) -> u32 {
+        self.state
+            .numbering
+            .next(&self.state.doc, self.state.color)
+            .1
+    }
+
+    /// Numéro choisi (champ, flèches) : la couleur en cours repart de là.
+    fn set_next_number(&mut self, value: u32) {
+        self.state
+            .numbering
+            .set_next(&self.state.doc, self.state.color, value);
+        self.show_number();
+    }
+
+    /// Le champ et les flèches affichent le prochain numéro.
+    fn show_number(&self) {
+        let value = self.current_number();
+        NUMBER_CONTROLS.with(|c| {
+            if let Some((field, stepper)) = c.borrow().as_ref() {
+                field.setStringValue(&ns(&value.to_string()));
+                stepper.setIntValue(value as i32);
+            }
+        });
+    }
+
     fn set_color(&mut self, color: Rgba) {
         self.state.color = color;
+        self.show_number();
         if let Some(i) = self.state.selected {
             self.record();
             self.state.doc.items[i].color = color;
@@ -1473,9 +1794,23 @@ impl Editor {
         }
     }
 
-    fn mouse_down(&mut self, view: NSPoint) {
+    fn mouse_down(&mut self, view: NSPoint, clicks: isize) {
         let p = Point::new(view.x, view.y);
         self.commit_text();
+        // Texte déjà posé : double clic (ou clic avec l'outil Texte) pour le modifier.
+        let wants_edit =
+            self.state.tool == Tool::Text || (self.state.tool == Tool::Select && clicks >= 2);
+        if wants_edit
+            && let Some(i) = self
+                .state
+                .doc
+                .hit(p)
+                .filter(|&i| matches!(self.state.doc.items[i].shape, Shape::Text { .. }))
+        {
+            self.edit_text(i);
+            self.redraw();
+            return;
+        }
         match self.state.tool {
             Tool::Select => {
                 let st = &mut self.state;
@@ -1509,8 +1844,12 @@ impl Editor {
             Tool::Text => self.begin_text(view, p),
             Tool::Number => {
                 self.record();
-                let value = self.state.doc.next_number();
-                let item = self.item(Shape::Number { center: p, value });
+                let (series, value) = self.state.numbering.next(&self.state.doc, self.state.color);
+                let item = self.item(Shape::Number {
+                    center: p,
+                    value,
+                    series,
+                });
                 self.state.doc.items.push(item);
                 self.persist();
             }
@@ -1652,10 +1991,42 @@ impl Editor {
 
     /// Clic avec l'outil Texte : un champ s'ouvre à cet endroit ; ↩ valide.
     fn begin_text(&mut self, view: NSPoint, p: Point) {
+        self.open_text_field(view, p, "", None);
+    }
+
+    /// Rouvre un texte posé dans un champ, à sa place ; ↩ valide, vide l'efface.
+    fn edit_text(&mut self, i: usize) {
+        let item = self.state.doc.items.remove(i);
+        let Shape::Text {
+            origin, ref text, ..
+        } = item.shape
+        else {
+            self.state.doc.items.insert(i, item);
+            return;
+        };
+        let text = text.clone();
+        self.state.selected = None;
+        self.open_text_field(
+            NSPoint::new(origin.x, origin.y),
+            origin,
+            &text,
+            Some((i, item)),
+        );
+    }
+
+    fn open_text_field(
+        &mut self,
+        view: NSPoint,
+        p: Point,
+        text: &str,
+        original: Option<(usize, Item)>,
+    ) {
         let mtm = MainThreadMarker::from(&*self.canvas);
-        let field = NSTextField::textFieldWithString(&ns(""), mtm);
+        let field = NSTextField::textFieldWithString(&ns(text), mtm);
         field.setPlaceholderString(Some(&ns("Texte, puis ↩")));
-        field.setFrame(NSRect::new(view, NSSize::new(260.0, 26.0)));
+        field.sizeToFit();
+        let width = (field.frame().size.width + 24.0).max(260.0);
+        field.setFrame(NSRect::new(view, NSSize::new(width, 26.0)));
         let target = target(mtm);
         // SAFETY: la cible vit aussi longtemps que l'app ; l'action existe.
         unsafe {
@@ -1664,21 +2035,54 @@ impl Editor {
         }
         self.canvas.addSubview(&field);
         self.window.makeFirstResponder(Some(&field));
-        self.state.text = Some((field, p));
+        self.state.text = Some(TextEdit {
+            field,
+            origin: p,
+            original,
+        });
     }
 
     fn commit_text(&mut self) {
-        let Some((field, origin)) = self.state.text.take() else {
+        let Some(TextEdit {
+            field,
+            origin,
+            original,
+        }) = self.state.text.take()
+        else {
             return;
         };
         let text = field.stringValue().to_string();
         field.removeFromSuperview();
-        if !text.trim().is_empty() {
-            self.record();
-            let size = 12.0 + self.state.width * 3.0;
-            let item = self.item(Shape::Text { origin, text, size });
-            self.state.doc.items.push(item);
-            self.persist();
+        let empty = text.trim().is_empty();
+        match original {
+            // Texte modifié : il reprend sa place (taille, couleur gardées) ;
+            // vidé, il disparaît. Une seule étape d'annulation.
+            Some((i, mut item)) => {
+                let i = i.min(self.state.doc.items.len());
+                let unchanged =
+                    matches!(&item.shape, Shape::Text { text: before, .. } if *before == text);
+                self.state.doc.items.insert(i, item.clone());
+                if !unchanged {
+                    self.record();
+                    if empty {
+                        self.state.doc.items.remove(i);
+                    } else {
+                        if let Shape::Text { text: t, .. } = &mut item.shape {
+                            *t = text;
+                        }
+                        self.state.doc.items[i] = item;
+                    }
+                    self.persist();
+                }
+            }
+            None if !empty => {
+                self.record();
+                let size = 12.0 + self.state.width * 3.0;
+                let item = self.item(Shape::Text { origin, text, size });
+                self.state.doc.items.push(item);
+                self.persist();
+            }
+            None => {}
         }
         self.window.makeFirstResponder(Some(&self.canvas));
         self.redraw();
@@ -1714,6 +2118,13 @@ impl Editor {
         const DOWN: u16 = 125;
         const UP: u16 = 126;
         match event.keyCode() {
+            // ⌥↓ avec l'outil Numéros : la prochaine pastille repart de 1.
+            DOWN if self.state.tool == Tool::Number
+                && event.modifierFlags().contains(NSEventModifierFlags::Option) =>
+            {
+                self.set_next_number(1);
+                true
+            }
             // Flèches : l'objet sélectionné bouge d'1 pt (10 avec ⇧), comme partout sur Mac.
             code @ (LEFT | RIGHT | DOWN | UP) if self.state.selected.is_some() => {
                 let step = if event.modifierFlags().contains(NSEventModifierFlags::Shift) {
@@ -1862,10 +2273,12 @@ pub fn add_demo_items() {
             Shape::Number {
                 center: at(0.85, 0.3),
                 value: 1,
+                series: 0,
             },
             Shape::Number {
                 center: at(0.85, 0.45),
                 value: 2,
+                series: 0,
             },
         ];
         for shape in shapes {

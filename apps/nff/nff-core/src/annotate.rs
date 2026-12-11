@@ -123,6 +123,13 @@ impl Rgba {
     pub fn with_alpha(self, a: f64) -> Self {
         Self { a, ..self }
     }
+
+    /// Même couleur à l'œil : écart d'au plus un cran sur 255 par composante
+    /// (le nuancier rend parfois une couleur à peine différente de celle choisie).
+    pub fn same_as(self, other: Self) -> bool {
+        let close = |a: f64, b: f64| (a - b).abs() <= 1.0 / 255.0;
+        close(self.r, other.r) && close(self.g, other.g) && close(self.b, other.b)
+    }
 }
 
 /// Les outils, avec leur touche (spec).
@@ -239,9 +246,14 @@ pub enum Shape {
         frame: Frame,
         pixelate: bool,
     },
+    /// Pastille numérotée. Les numéros se suivent par couleur et par série :
+    /// une autre couleur, ou « Recommencer à 1 » (nouvelle série), repart de 1.
     Number {
         center: Point,
         value: u32,
+        /// Série de numérotation (0 pour les projets d'avant les séries).
+        #[serde(default)]
+        series: u32,
     },
 }
 
@@ -388,17 +400,40 @@ impl Document {
             .rposition(|item| item.bounds().contains(p, 4.0))
     }
 
-    /// Prochain numéro des pastilles (1, 2, 3…).
-    pub fn next_number(&self) -> u32 {
+    /// Prochain numéro d'une pastille de cette couleur dans cette série :
+    /// le plus grand déjà posé plus un, ou `start` si la série est vide.
+    pub fn next_number(&self, color: Rgba, series: u32, start: u32) -> u32 {
         self.items
             .iter()
             .filter_map(|i| match i.shape {
-                Shape::Number { value, .. } => Some(value),
+                Shape::Number {
+                    value, series: s, ..
+                } if s == series && i.color.same_as(color) => Some(value),
                 _ => None,
             })
             .max()
-            .unwrap_or(0)
-            + 1
+            .map_or(start.max(1), |v| v + 1)
+    }
+
+    /// Série de numérotation la plus récente du document (0 s'il n'y en a pas).
+    pub fn last_series(&self) -> u32 {
+        self.number_series(None).unwrap_or(0)
+    }
+
+    /// Série la plus récente des pastilles de cette couleur.
+    pub fn last_series_of(&self, color: Rgba) -> Option<u32> {
+        self.number_series(Some(color))
+    }
+
+    fn number_series(&self, color: Option<Rgba>) -> Option<u32> {
+        self.items
+            .iter()
+            .filter(|i| color.is_none_or(|c| i.color.same_as(c)))
+            .filter_map(|i| match i.shape {
+                Shape::Number { series, .. } => Some(series),
+                _ => None,
+            })
+            .max()
     }
 
     pub fn to_json(&self) -> String {
@@ -441,8 +476,173 @@ impl History {
     }
 }
 
+/// Numérotation en cours de l'éditeur : une suite par couleur.
+///
+/// Chaque couleur continue sa dernière série. Choisir un autre numéro (champ,
+/// flèches, ⌥↓ pour 1) ouvre pour cette couleur une nouvelle série qui part de
+/// ce numéro ; les autres couleurs ne bougent pas.
+#[derive(Clone, Debug, Default)]
+pub struct Numbering {
+    /// (couleur, série, premier numéro) choisis pendant la séance.
+    chosen: Vec<(Rgba, u32, u32)>,
+}
+
+impl Numbering {
+    fn series_of(&self, doc: &Document, color: Rgba) -> (u32, u32) {
+        self.chosen
+            .iter()
+            .find(|(c, ..)| c.same_as(color))
+            .map(|&(_, series, start)| (series, start))
+            .unwrap_or_else(|| (doc.last_series_of(color).unwrap_or(0), 1))
+    }
+
+    /// Série et numéro de la prochaine pastille de cette couleur.
+    pub fn next(&self, doc: &Document, color: Rgba) -> (u32, u32) {
+        let (series, start) = self.series_of(doc, color);
+        (series, doc.next_number(color, series, start))
+    }
+
+    /// La prochaine pastille de cette couleur portera `value` (au moins 1).
+    pub fn set_next(&mut self, doc: &Document, color: Rgba, value: u32) {
+        let value = value.max(1);
+        if self.next(doc, color).1 == value {
+            return;
+        }
+        let series = self
+            .chosen
+            .iter()
+            .map(|&(_, s, _)| s)
+            .chain([doc.last_series()])
+            .max()
+            .unwrap_or(0)
+            + 1;
+        self.chosen.retain(|(c, ..)| !c.same_as(color));
+        self.chosen.push((color, series, value));
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    fn badge(doc: &mut Document, color: Rgba, series: u32) -> u32 {
+        let value = doc.next_number(color, series, 1);
+        doc.items.push(Item {
+            shape: Shape::Number {
+                center: Point::new(0.0, 0.0),
+                value,
+                series,
+            },
+            color,
+            width: 4.0,
+        });
+        value
+    }
+
+    #[test]
+    fn each_colour_counts_on_its_own() {
+        let blue = Rgba {
+            r: 0.0,
+            g: 0.4,
+            b: 1.0,
+            a: 1.0,
+        };
+        let mut doc = Document::new(100.0, 100.0);
+        assert_eq!(badge(&mut doc, Rgba::RED, 0), 1);
+        assert_eq!(badge(&mut doc, Rgba::RED, 0), 2);
+        assert_eq!(badge(&mut doc, blue, 0), 1, "une autre couleur repart de 1");
+        assert_eq!(badge(&mut doc, blue, 0), 2);
+        assert_eq!(
+            badge(&mut doc, Rgba::RED, 0),
+            3,
+            "le rouge reprend où il en était"
+        );
+        let almost_red = Rgba {
+            g: Rgba::RED.g + 0.5 / 255.0,
+            ..Rgba::RED
+        };
+        assert_eq!(
+            doc.next_number(almost_red, 0, 1),
+            4,
+            "même couleur à un cran près"
+        );
+    }
+
+    #[test]
+    fn a_new_series_starts_again_at_one() {
+        let mut doc = Document::new(100.0, 100.0);
+        assert_eq!(doc.last_series(), 0);
+        badge(&mut doc, Rgba::RED, 0);
+        badge(&mut doc, Rgba::RED, 0);
+        let series = doc.last_series() + 1;
+        assert_eq!(badge(&mut doc, Rgba::RED, series), 1);
+        assert_eq!(badge(&mut doc, Rgba::RED, series), 2);
+        assert_eq!(doc.last_series(), 1);
+    }
+
+    #[test]
+    fn choosing_the_next_number_only_moves_that_colour() {
+        let blue = Rgba {
+            r: 0.0,
+            g: 0.4,
+            b: 1.0,
+            a: 1.0,
+        };
+        let mut doc = Document::new(100.0, 100.0);
+        let mut numbering = Numbering::default();
+        let place = |doc: &mut Document, numbering: &Numbering, color: Rgba| {
+            let (series, value) = numbering.next(doc, color);
+            doc.items.push(Item {
+                shape: Shape::Number {
+                    center: Point::new(0.0, 0.0),
+                    value,
+                    series,
+                },
+                color,
+                width: 4.0,
+            });
+            value
+        };
+        assert_eq!(place(&mut doc, &numbering, Rgba::RED), 1);
+        assert_eq!(place(&mut doc, &numbering, Rgba::RED), 2);
+        assert_eq!(place(&mut doc, &numbering, blue), 1);
+        assert_eq!(place(&mut doc, &numbering, blue), 2);
+        numbering.set_next(&doc, Rgba::RED, 7);
+        assert_eq!(place(&mut doc, &numbering, Rgba::RED), 7);
+        assert_eq!(place(&mut doc, &numbering, Rgba::RED), 8);
+        assert_eq!(place(&mut doc, &numbering, blue), 3, "le bleu continue");
+        numbering.set_next(&doc, Rgba::RED, 1);
+        assert_eq!(place(&mut doc, &numbering, Rgba::RED), 1, "⌥↓ : retour à 1");
+        numbering.set_next(&doc, Rgba::RED, 0);
+        assert_eq!(numbering.next(&doc, Rgba::RED).1, 1, "jamais moins de 1");
+    }
+
+    #[test]
+    fn a_reopened_project_continues_each_colour() {
+        let mut doc = Document::new(100.0, 100.0);
+        let mut numbering = Numbering::default();
+        numbering.set_next(&doc, Rgba::RED, 5);
+        let (series, value) = numbering.next(&doc, Rgba::RED);
+        doc.items.push(Item {
+            shape: Shape::Number {
+                center: Point::new(0.0, 0.0),
+                value,
+                series,
+            },
+            color: Rgba::RED,
+            width: 4.0,
+        });
+        let reopened = Document::from_json(&doc.to_json()).expect("relu");
+        assert_eq!(Numbering::default().next(&reopened, Rgba::RED).1, 6);
+    }
+
+    #[test]
+    fn badges_saved_before_series_still_open() {
+        let json = r#"{"width":10.0,"height":10.0,"crop":null,"items":[{"shape":{"type":"number","center":{"x":1.0,"y":1.0},"value":3},"color":{"r":1.0,"g":0.231,"b":0.188,"a":1.0},"width":4.0}]}"#;
+        let doc = Document::from_json(json).expect("ancien projet lisible");
+        assert_eq!(doc.next_number(Rgba::RED, 0, 1), 4);
+    }
+
     #[test]
     fn badge_text_stays_readable() {
         let yellow = Rgba {
@@ -487,8 +687,6 @@ mod tests {
         };
         assert_eq!(a.intersection(&far).width, 0.0);
     }
-
-    use super::*;
 
     fn rect(x: f64, y: f64) -> Item {
         Item {
@@ -553,6 +751,7 @@ mod tests {
             shape: Shape::Number {
                 center: Point::new(50.0, 50.0),
                 value: 1,
+                series: 0,
             },
             color: Rgba::RED,
             width: 4.0,
@@ -617,16 +816,17 @@ mod tests {
     #[test]
     fn numbers_tools_and_arrow_heads() {
         let mut doc = Document::new(100.0, 100.0);
-        assert_eq!(doc.next_number(), 1);
+        assert_eq!(doc.next_number(Rgba::RED, 0, 1), 1);
         doc.items.push(Item {
             shape: Shape::Number {
                 center: Point::new(0.0, 0.0),
                 value: 3,
+                series: 0,
             },
             color: Rgba::RED,
             width: 2.0,
         });
-        assert_eq!(doc.next_number(), 4);
+        assert_eq!(doc.next_number(Rgba::RED, 0, 1), 4);
         assert_eq!(Tool::from_key('R'), Some(Tool::Rect));
         assert_eq!(Tool::from_key('z'), None);
         let head = arrow_head(Point::new(0.0, 0.0), Point::new(100.0, 0.0), 4.0);

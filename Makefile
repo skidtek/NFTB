@@ -2,6 +2,11 @@
 # (NFM par défaut). Les noms sont lus dans apps/<app>/<app>/Info.plist.
 
 APP ?= nfm
+# Dossier d'installation (/Applications par défaut) :
+#   INSTALL_DIR=~/Applications make install APP=ofa
+# Un « ~ » en tête est remplacé par le dossier personnel, même entre guillemets.
+INSTALL_DIR ?= /Applications
+DEST = $(patsubst ~%,$(HOME)%,$(INSTALL_DIR))
 # Crates en Rust pur, testés par make check (un par app).
 CORE_CRATES := ofa nfm nfp nff ncb-core
 PLIST := apps/$(APP)/$(APP)/Info.plist
@@ -18,14 +23,15 @@ stop:
 	pkill -x $(EXECUTABLE) || true
 	while pgrep -qx $(EXECUTABLE); do sleep 0.2; done
 
-# Construit et remplace l'app dans /Applications, sans la lancer (OFA s'en sert
+# Construit et remplace l'app dans $(INSTALL_DIR), sans la lancer (OFA s'en sert
 # pour qu'un outil arrêté reste arrêté).
 place: bundle stop
-	rm -rf "/Applications/$(NAME).app"
-	cp -R "target/release/$(NAME).app" "/Applications/$(NAME).app"
+	mkdir -p "$(DEST)"
+	rm -rf "$(DEST)/$(NAME).app"
+	cp -R "target/release/$(NAME).app" "$(DEST)/$(NAME).app"
 
 install: place
-	open "/Applications/$(NAME).app"
+	open "$(DEST)/$(NAME).app"
 
 run: bundle stop
 	open "target/release/$(NAME).app"

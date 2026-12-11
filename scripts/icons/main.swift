@@ -1,5 +1,5 @@
 // Générateur d'icônes de la boîte à outils SKStudio.
-// Usage : icons <app> <sortie.png>   (app : nfm, nfp, ofa, nff, ncb)
+// Usage : icons <app> <sortie.png>   (app : nfm, nfp, ofa, nff, ncb, nls)
 // Appelé par scripts/make-icns.sh ; voir Charte.swift pour les règles communes.
 
 import AppKit
@@ -10,6 +10,7 @@ let pictograms: [String: (CGContext) -> Void] = [
     "ofa": drawLauncher,
     "nff": drawNFF,
     "ncb": drawNCB,
+    "nls": drawNLS,
 ]
 
 let args = CommandLine.arguments

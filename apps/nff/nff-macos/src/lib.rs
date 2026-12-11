@@ -15,6 +15,7 @@ mod ocr;
 mod picker;
 mod prefs;
 mod render;
+mod scroll;
 mod settings;
 mod thumbnail;
 mod windows;

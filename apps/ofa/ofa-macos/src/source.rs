@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use objc2_foundation::{NSBundle, NSString, NSUserDefaults};
+use objc2_foundation::{NSString, NSUserDefaults};
 use ofa_core::Tool;
 use ofa_core::build;
 use ofa_core::state::{Entry, ToolState};
@@ -82,17 +82,27 @@ fn git(folder: &Path, args: &[&str]) -> Option<String> {
 }
 
 /// Version et commit de l'app installée, lus dans son Info.plist.
+///
+/// Lu sur le disque à chaque fois (plutil) : NSBundle garde l'Info.plist en
+/// cache pendant toute la vie d'OFA, et une app tout juste remplacée par une
+/// mise à jour garderait son ancienne version à l'écran.
 pub fn installed(tool: &Tool) -> Installed {
-    let bundle =
-        crate::tools::app_url(tool.bundle_id).and_then(|url| NSBundle::bundleWithURL(&url));
-    let Some(bundle) = bundle else {
+    let Some(url) = crate::tools::app_url(tool.bundle_id) else {
         return Installed::default();
     };
+    let Some(path) = url.path().map(|p| p.to_string()) else {
+        return Installed::default();
+    };
+    let plist = format!("{path}/Contents/Info.plist");
     let text = |key: &str| {
-        bundle
-            .objectForInfoDictionaryKey(&NSString::from_str(key))
-            .and_then(|v| v.downcast::<NSString>().ok())
-            .map(|s| s.to_string())
+        let output = Command::new("/usr/bin/plutil")
+            .args(["-extract", key, "raw", "-o", "-", &plist])
+            .output()
+            .ok()?;
+        output
+            .status
+            .success()
+            .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
     };
     Installed {
         version: text("CFBundleShortVersionString").and_then(|v| Version::parse(&v)),

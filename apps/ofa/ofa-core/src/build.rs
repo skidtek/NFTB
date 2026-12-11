@@ -151,7 +151,8 @@ pub fn plist_string(plist: &str, key: &str) -> Option<String> {
 /// Script qui remplace OFA par la version compilée, puis le relance. Il attend la
 /// fin de *ce* processus seulement (une autre copie d'OFA peut tourner), au plus
 /// 30 s, et prépare la nouvelle app à côté avant d'échanger : une copie ratée laisse
-/// l'ancienne en place.
+/// l'ancienne en place. La nouvelle version rouvre la fenêtre (`ofa://window`) :
+/// la mise à jour a été lancée depuis elle, elle ne doit pas disparaître.
 pub fn self_replace_script(pid: u32, built: &str, installed: &str) -> String {
     let quote = |text: &str| format!("'{}'", text.replace('\'', r"'\''"));
     let (src, dest, new) = (
@@ -161,7 +162,7 @@ pub fn self_replace_script(pid: u32, built: &str, installed: &str) -> String {
     );
     format!(
         "n=0; while kill -0 {pid} 2>/dev/null; do [ $n -ge 150 ] && exit 1; n=$((n+1)); sleep 0.2; done; \
-         rm -rf {new}; cp -R {src} {new} && rm -rf {dest} && mv {new} {dest}; open -n {dest}"
+         rm -rf {new}; cp -R {src} {new} && rm -rf {dest} && mv {new} {dest}; open -n -a {dest} 'ofa://window'"
     )
 }
 
@@ -348,6 +349,10 @@ mod tests {
         assert!(script.contains("kill -0 42"));
         assert!(!script.contains("pgrep"), "jamais par nom de processus");
         assert!(script.contains("cp -R '/a b/OFA.app' '/Applications/l'\\''app.app.new'"));
+        assert!(
+            script.ends_with("open -n -a '/Applications/l'\\''app.app' 'ofa://window'"),
+            "la nouvelle version rouvre la fenêtre"
+        );
     }
 
     #[test]

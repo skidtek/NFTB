@@ -28,7 +28,7 @@ const BOTTOM_MARGIN: f64 = 72.0;
 
 /// Les modes de la barre, groupés : capture d'image, puis outils.
 const GROUPS: [&[Mode]; 2] = [
-    &[Mode::Screen, Mode::Window, Mode::Area],
+    &[Mode::Screen, Mode::Window, Mode::Area, Mode::Scroll],
     &[Mode::Text, Mode::Color, Mode::Measure, Mode::Last],
 ];
 

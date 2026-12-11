@@ -11,6 +11,7 @@ pub mod measure;
 pub mod mode;
 pub mod output;
 pub mod palette;
+pub mod stitch;
 
 pub use bar_size::{BarMetrics, BarSize};
 pub use command::Command;

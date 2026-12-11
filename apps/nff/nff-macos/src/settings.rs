@@ -42,6 +42,8 @@ pub struct SettingsState {
     pub hide_desktop_icons: bool,
     pub thumbnail_corner: Corner,
     pub capture_sound: Option<String>,
+    pub scroll_speed: crate::scroll::Speed,
+    pub scroll_max: usize,
     pub retention: Retention,
     pub history_count: usize,
     pub pinned_count: usize,
@@ -161,6 +163,20 @@ define_class!(
             prefs::set_capture_sound(name.as_deref());
             if let Some(name) = name {
                 toolbox_kit::sounds::play(&name);
+            }
+        }
+
+        #[unsafe(method(scrollSpeedChanged:))]
+        fn scroll_speed_changed(&self, sender: &NSPopUpButton) {
+            if let Some(speed) = crate::scroll::Speed::ALL.get(sender.indexOfSelectedItem().max(0) as usize).copied() {
+                prefs::set_scroll_speed(speed);
+            }
+        }
+
+        #[unsafe(method(scrollMaxChanged:))]
+        fn scroll_max_changed(&self, sender: &NSPopUpButton) {
+            if let Some(max) = prefs::SCROLL_MAXIMA.get(sender.indexOfSelectedItem().max(0) as usize).copied() {
+                prefs::set_scroll_max_height(max);
             }
         }
 
@@ -813,6 +829,40 @@ fn saving(
         target,
         sel!(cornerChanged:),
     );
+    let speeds: Vec<String> = crate::scroll::Speed::ALL
+        .iter()
+        .map(|s| s.label().to_owned())
+        .collect();
+    let speed = popup(
+        mtm,
+        &speeds,
+        crate::scroll::Speed::ALL
+            .iter()
+            .position(|s| *s == state.scroll_speed)
+            .unwrap_or(1),
+        target,
+        sel!(scrollSpeedChanged:),
+    );
+    let maxima: Vec<String> = prefs::SCROLL_MAXIMA
+        .iter()
+        .map(|m| format!("Jusqu'à {} px de haut", m / 1000 * 1000))
+        .map(|t| t.replace("000 px", " 000 px"))
+        .collect();
+    let max = popup(
+        mtm,
+        &maxima,
+        prefs::SCROLL_MAXIMA
+            .iter()
+            .position(|m| *m == state.scroll_max)
+            .unwrap_or(1),
+        target,
+        sel!(scrollMaxChanged:),
+    );
+    let scroll_note = small(
+        mtm,
+        "Pointez la fenêtre (clic) ou tracez la zone qui défile ; NFF fait défiler la page et assemble les images. Elle s'arrête seule en bas de la page, ou à ⎋, à un clic, ou au bouton Terminer. Demande la permission Accessibilité.",
+        &NSColor::secondaryLabelColor(),
+    );
     let note = small(
         mtm,
         "Les mêmes choix que le menu Options de la barre de capture (⌃⇧1).",
@@ -837,6 +887,10 @@ fn saving(
             [
                 label(mtm, "Image :"),
                 stack(mtm, &[&scale, &srgb, &srgb_note, &icons], true, 6.0),
+            ],
+            [
+                label(mtm, "Capture défilante :"),
+                stack(mtm, &[&speed, &max, &scroll_note], true, 6.0),
             ],
             [
                 label(mtm, "Son :"),

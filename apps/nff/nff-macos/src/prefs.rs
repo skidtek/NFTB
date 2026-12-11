@@ -126,6 +126,18 @@ pub fn set_bar_click_launches(on: bool) {
     defaults().setBool_forKey(on, &ns(BAR_CLICK_LAUNCHES));
 }
 
+const NUMBER_ITEM_OFFERED: &str = "editorNumberItemOffered";
+
+/// Le champ Numéro a déjà été ajouté une fois à une barre de
+/// l'éditeur enregistrée avant lui : on ne le remet pas si on l'a retiré.
+pub fn number_item_offered() -> bool {
+    bool_or(NUMBER_ITEM_OFFERED, false)
+}
+
+pub fn set_number_item_offered() {
+    defaults().setBool_forKey(true, &ns(NUMBER_ITEM_OFFERED));
+}
+
 /// Taille de la barre de capture (Standard par défaut).
 pub fn bar_size() -> BarSize {
     string(BAR_SIZE).map_or_else(BarSize::default, |code| BarSize::from_code(&code))
@@ -412,4 +424,44 @@ pub fn palettes() -> Palettes {
 
 pub fn set_palettes(palettes: &Palettes) {
     set_string(PALETTES, &palettes.to_json());
+}
+
+// --- Capture défilante (J7) ---------------------------------------------------------
+
+const SCROLL_SPEED: &str = "scrollSpeed";
+const SCROLL_MAX: &str = "scrollMaxHeight";
+
+/// Hauteurs maximales proposées (pixels).
+pub const SCROLL_MAXIMA: [usize; 3] = [10_000, 20_000, 40_000];
+
+pub fn scroll_speed() -> crate::scroll::Speed {
+    string(SCROLL_SPEED).map_or_else(Default::default, |c| crate::scroll::Speed::from_code(&c))
+}
+
+pub fn set_scroll_speed(speed: crate::scroll::Speed) {
+    set_string(SCROLL_SPEED, speed.code());
+}
+
+/// Au-delà, la capture s'arrête (20 000 px par défaut).
+pub fn scroll_max_height() -> usize {
+    let value = defaults().integerForKey(&ns(SCROLL_MAX)).max(0) as usize;
+    SCROLL_MAXIMA
+        .into_iter()
+        .find(|m| *m == value)
+        .unwrap_or(20_000)
+}
+
+pub fn set_scroll_max_height(max: usize) {
+    defaults().setInteger_forKey(max as isize, &ns(SCROLL_MAX));
+}
+
+const EDITOR_SIDEBAR: &str = "editorShowsHistory";
+
+/// Barre latérale Historique dans l'éditeur (visible par défaut).
+pub fn editor_shows_history() -> bool {
+    bool_or(EDITOR_SIDEBAR, true)
+}
+
+pub fn set_editor_shows_history(on: bool) {
+    defaults().setBool_forKey(on, &ns(EDITOR_SIDEBAR));
 }

@@ -158,6 +158,24 @@ pub fn clear() {
     tracing::info!("historique vidé");
 }
 
+/// La capture la plus récente (épinglée ou non), et son image.
+pub fn latest() -> Option<(Entry, PathBuf)> {
+    let entry = with_store(Store::list)?
+        .into_iter()
+        .max_by_key(|e| (e.created_at, e.id))?;
+    let path = path_of(&entry)?;
+    Some((entry, path))
+}
+
+/// Développement : l'avant-dernière capture.
+pub fn second_latest() -> Option<(Entry, PathBuf)> {
+    let mut list = with_store(Store::list)?;
+    list.sort_by_key(|e| std::cmp::Reverse((e.created_at, e.id)));
+    let entry = list.into_iter().nth(1)?;
+    let path = path_of(&entry)?;
+    Some((entry, path))
+}
+
 fn path_of(entry: &Entry) -> Option<PathBuf> {
     with_store(|s| Ok(s.path(&entry.file)))
 }
@@ -427,6 +445,7 @@ fn update_buttons() {
 
 /// Relit la liste si la fenêtre existe (une capture est arrivée, partie…).
 fn reload() {
+    reload_sidebar();
     if UI.with(|ui| ui.borrow().is_none()) {
         return;
     }
@@ -673,5 +692,217 @@ fn row_view(mtm: MainThreadMarker, entry: &Entry) -> Retained<NSView> {
     );
     row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
     row.setSpacing(12.0);
+    Retained::into_super(row)
+}
+
+// --- Barre latérale de l'éditeur ----------------------------------------------------
+
+struct Sidebar {
+    table: Retained<NSTableView>,
+    entries: Vec<Entry>,
+    /// Nom (sans extension) de la capture ouverte dans l'éditeur.
+    current: String,
+    _target: Retained<SidebarTarget>,
+}
+
+thread_local! {
+    static SIDEBAR: RefCell<Option<Sidebar>> = const { RefCell::new(None) };
+    /// Capture à ouvrir au tour de boucle suivant (la liste qui l'a choisie
+    /// disparaît avec l'ancienne fenêtre).
+    static TO_OPEN: RefCell<Option<Entry>> = const { RefCell::new(None) };
+}
+
+define_class!(
+    // SAFETY: NSObject sans état ni `Drop`, utilisé sur le thread principal.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NFFSidebarTarget"]
+    struct SidebarTarget;
+
+    // SAFETY: NSObjectProtocol n'a aucune exigence supplémentaire.
+    unsafe impl NSObjectProtocol for SidebarTarget {}
+
+    // SAFETY: signature conforme à NSTableViewDataSource.
+    unsafe impl NSTableViewDataSource for SidebarTarget {
+        #[unsafe(method(numberOfRowsInTableView:))]
+        fn number_of_rows(&self, _table: &NSTableView) -> NSInteger {
+            SIDEBAR.with(|s| {
+                s.borrow()
+                    .as_ref()
+                    .map_or(0, |s| s.entries.len() as NSInteger)
+            })
+        }
+    }
+
+    // SAFETY: NSControlTextEditingDelegate n'a que des méthodes facultatives.
+    unsafe impl NSControlTextEditingDelegate for SidebarTarget {}
+
+    // SAFETY: signatures conformes à NSTableViewDelegate.
+    unsafe impl NSTableViewDelegate for SidebarTarget {
+        #[unsafe(method(tableView:viewForTableColumn:row:))]
+        // Retour d'objet : pointeur « autoreleased » (objc2 n'encode pas Retained ici).
+        fn view_for_row(
+            &self,
+            _table: &NSTableView,
+            _column: Option<&NSTableColumn>,
+            row: NSInteger,
+        ) -> *mut NSView {
+            let entry = SIDEBAR.with(|s| {
+                s.borrow().as_ref().and_then(|s| {
+                    usize::try_from(row)
+                        .ok()
+                        .and_then(|r| s.entries.get(r).cloned())
+                })
+            });
+            entry.map_or(std::ptr::null_mut(), |e| {
+                Retained::autorelease_return(sidebar_row(MainThreadMarker::from(self), &e))
+            })
+        }
+
+        #[unsafe(method(tableViewSelectionDidChange:))]
+        fn selection_changed(&self, _notification: &NSNotification) {
+            let chosen = SIDEBAR.with(|s| {
+                let s = s.borrow();
+                let s = s.as_ref()?;
+                let row = usize::try_from(s.table.selectedRow()).ok()?;
+                let entry = s.entries.get(row)?;
+                (entry.name() != s.current).then(|| entry.clone())
+            });
+            if let Some(entry) = chosen {
+                TO_OPEN.with(|t| *t.borrow_mut() = Some(entry));
+                toolbox_kit::system::on_main_thread(|| {
+                    if let Some(entry) = TO_OPEN.with(|t| t.borrow_mut().take()) {
+                        app::with(|a| a.annotate_capture(&entry, path_of(&entry)));
+                    }
+                });
+            }
+        }
+    }
+);
+
+/// La liste des captures, pour la barre latérale de l'éditeur ; `current` : le
+/// fichier ouvert (sa ligne est sélectionnée).
+pub fn sidebar(mtm: MainThreadMarker, current: &str) -> Retained<NSView> {
+    let target: Retained<SidebarTarget> = {
+        let this = SidebarTarget::alloc(mtm).set_ivars(());
+        // SAFETY: `init` de NSObject, appelé une seule fois.
+        unsafe { msg_send![super(this), init] }
+    };
+    let table = NSTableView::new(mtm);
+    let column = NSTableColumn::initWithIdentifier(NSTableColumn::alloc(mtm), &ns("capture"));
+    column.setResizingMask(objc2_app_kit::NSTableColumnResizingOptions::AutoresizingMask);
+    table.addTableColumn(&column);
+    table.setHeaderView(None);
+    table.setRowHeight(SIDEBAR_ROW);
+    table.setStyle(objc2_app_kit::NSTableViewStyle::SourceList);
+    table.setAccessibilityLabel(Some(&ns("Historique des captures")));
+    // SAFETY: la cible vit aussi longtemps que la liste (gardée dans `SIDEBAR`).
+    unsafe {
+        table.setDataSource(Some(ProtocolObject::from_ref(&*target)));
+        table.setDelegate(Some(ProtocolObject::from_ref(&*target)));
+    }
+    let scroll = NSScrollView::new(mtm);
+    scroll.setHasVerticalScroller(true);
+    scroll.setDrawsBackground(false);
+    scroll.setDocumentView(Some(&table));
+    SIDEBAR.with(|s| {
+        *s.borrow_mut() = Some(Sidebar {
+            table,
+            entries: Vec::new(),
+            current: current.to_owned(),
+            _target: target,
+        });
+    });
+    reload_sidebar();
+    Retained::into_super(scroll)
+}
+
+/// L'éditeur montre une autre capture : sa ligne est sélectionnée.
+pub fn set_sidebar_current(name: &str) {
+    SIDEBAR.with(|s| {
+        if let Some(s) = s.borrow_mut().as_mut() {
+            s.current = name.to_owned();
+        }
+    });
+    reload_sidebar();
+}
+
+/// La barre latérale disparaît avec la fenêtre de l'éditeur.
+pub fn close_sidebar() {
+    SIDEBAR.with(|s| s.borrow_mut().take());
+}
+
+fn reload_sidebar() {
+    let Some(table) = SIDEBAR.with(|s| s.borrow().as_ref().map(|s| s.table.clone())) else {
+        return;
+    };
+    let entries = with_store(Store::list).unwrap_or_default();
+    let row = SIDEBAR.with(|s| {
+        let mut s = s.borrow_mut();
+        let s = s.as_mut()?;
+        s.entries = entries;
+        s.entries.iter().position(|e| e.name() == s.current)
+    });
+    // Hors de l'emprunt : la liste rappelle la source pendant ces appels.
+    table.reloadData();
+    if let Some(row) = row {
+        table.selectRowIndexes_byExtendingSelection(&NSIndexSet::indexSetWithIndex(row), false);
+        table.scrollRowToVisible(row as NSInteger);
+    }
+}
+
+const SIDEBAR_ROW: f64 = 64.0;
+
+/// Une ligne compacte : image, nom, date.
+fn sidebar_row(mtm: MainThreadMarker, entry: &Entry) -> Retained<NSView> {
+    let image = thumbnail(entry)
+        .or_else(|| NSImage::imageWithSystemSymbolName_accessibilityDescription(&ns("photo"), None))
+        .unwrap_or_default();
+    let picture = NSImageView::imageViewWithImage(&image, mtm);
+    picture.setImageScaling(NSImageScaling::ScaleProportionallyDown);
+    picture
+        .widthAnchor()
+        .constraintEqualToConstant(72.0)
+        .setActive(true);
+    picture
+        .heightAnchor()
+        .constraintEqualToConstant(48.0)
+        .setActive(true);
+    let name = NSTextField::labelWithString(&ns(entry.name()), mtm);
+    name.setLineBreakMode(objc2_app_kit::NSLineBreakMode::ByTruncatingMiddle);
+    name.setFont(Some(&NSFont::systemFontOfSize(12.0)));
+    let pinned = if entry.pinned { "Épinglée · " } else { "" };
+    let detail = NSTextField::labelWithString(
+        &ns(&format!("{pinned}{}", date_text(entry.created_at))),
+        mtm,
+    );
+    detail.setFont(Some(&NSFont::systemFontOfSize(
+        NSFont::smallSystemFontSize(),
+    )));
+    detail.setTextColor(Some(&NSColor::secondaryLabelColor()));
+    detail.setLineBreakMode(objc2_app_kit::NSLineBreakMode::ByTruncatingTail);
+    for field in [&name, &detail] {
+        field.setContentCompressionResistancePriority_forOrientation(
+            250.0,
+            objc2_app_kit::NSLayoutConstraintOrientation::Horizontal,
+        );
+    }
+    let texts =
+        NSStackView::stackViewWithViews(&NSArray::from_slice(&[&*name as &NSView, &*detail]), mtm);
+    texts.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+    texts.setAlignment(NSLayoutAttribute::Leading);
+    texts.setSpacing(2.0);
+    let row = NSStackView::stackViewWithViews(
+        &NSArray::from_slice(&[&*picture as &NSView, &*texts]),
+        mtm,
+    );
+    row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+    row.setSpacing(8.0);
+    row.setEdgeInsets(NSEdgeInsets {
+        top: 0.0,
+        left: 4.0,
+        bottom: 0.0,
+        right: 4.0,
+    });
     Retained::into_super(row)
 }

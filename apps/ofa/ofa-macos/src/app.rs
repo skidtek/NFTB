@@ -133,6 +133,11 @@ thread_local! {
 }
 
 /// Exécute `f` avec l'app, si elle est installée sur ce thread.
+/// L'app est installée (fin du lancement passée).
+pub fn is_ready() -> bool {
+    APP.with(|cell| cell.get().is_some())
+}
+
 pub fn with(f: impl FnOnce(&App)) {
     if let Some(app) = APP.with(|cell| cell.get().cloned()) {
         f(&app);

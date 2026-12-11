@@ -20,6 +20,8 @@ pub enum Mode {
     Area,
     Window,
     Screen,
+    /// Capture défilante : une page plus haute que la zone.
+    Scroll,
     /// Capture de texte (OCR).
     Text,
     /// Pipette.
@@ -31,11 +33,12 @@ pub enum Mode {
 
 impl Mode {
     /// Dans l'ordre du menu et de l'onglet Raccourcis.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Bar,
         Self::Area,
         Self::Window,
         Self::Screen,
+        Self::Scroll,
         Self::Text,
         Self::Color,
         Self::Measure,
@@ -43,10 +46,11 @@ impl Mode {
     ];
 
     /// Les modes proposés dans la barre de capture (tous sauf la barre elle-même).
-    pub const IN_BAR: [Self; 7] = [
+    pub const IN_BAR: [Self; 8] = [
         Self::Area,
         Self::Window,
         Self::Screen,
+        Self::Scroll,
         Self::Text,
         Self::Color,
         Self::Measure,
@@ -60,6 +64,7 @@ impl Mode {
             Self::Area => "nff.capture-area",
             Self::Window => "nff.capture-window",
             Self::Screen => "nff.capture-screen",
+            Self::Scroll => "nff.capture-scroll",
             Self::Text => "nff.ocr",
             Self::Color => "nff.color",
             Self::Measure => "nff.measure",
@@ -73,6 +78,7 @@ impl Mode {
             Self::Area => "Capturer une zone",
             Self::Window => "Capturer une fenêtre",
             Self::Screen => "Capturer l'écran",
+            Self::Scroll => "Capture défilante",
             Self::Text => "Capturer du texte",
             Self::Color => "Pipette",
             Self::Measure => "Mesurer",
@@ -87,6 +93,7 @@ impl Mode {
             Self::Area => "Zone",
             Self::Window => "Fenêtre",
             Self::Screen => "Écran",
+            Self::Scroll => "Défilante",
             Self::Text => "Texte",
             Self::Color => "Pipette",
             Self::Measure => "Mesure",
@@ -101,6 +108,7 @@ impl Mode {
             Self::Area => "rectangle.dashed",
             Self::Window => "macwindow",
             Self::Screen => "display",
+            Self::Scroll => "arrow.up.and.down.text.horizontal",
             Self::Text => "text.viewfinder",
             Self::Color => "eyedropper",
             Self::Measure => "ruler",
@@ -115,6 +123,7 @@ impl Mode {
             Self::Area => "capture/area",
             Self::Window => "capture/window",
             Self::Screen => "capture/screen",
+            Self::Scroll => "capture/scroll",
             Self::Text => "ocr",
             Self::Color => "color",
             Self::Measure => "measure",
@@ -129,6 +138,7 @@ impl Mode {
             Self::Area => (21, CONTROL | SHIFT, "4"),
             Self::Window => (23, CONTROL | SHIFT, "5"),
             Self::Screen => (20, CONTROL | SHIFT, "3"),
+            Self::Scroll => (22, CONTROL | SHIFT, "6"),
             Self::Text => (17, CONTROL | SHIFT, "T"),
             Self::Color => (8, CONTROL | OPTION, "C"),
             Self::Measure => (46, CONTROL | OPTION, "M"),

@@ -10,6 +10,19 @@ use toolbox_kit::main_menu;
 
 use crate::app::{self, App};
 
+thread_local! {
+    /// URL reçues avant la fin du lancement (OFA ouvert par `ofa://…`, comme
+    /// après sa propre mise à jour) : exécutées une fois l'app prête.
+    static PENDING: std::cell::RefCell<Vec<UrlCommand>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn run(command: UrlCommand) {
+    match command {
+        UrlCommand::Window => app::with(App::open_window),
+        UrlCommand::Settings => app::with(App::open_settings),
+    }
+}
+
 define_class!(
     // SAFETY: NSObject n'impose rien aux sous-classes ; `AppDelegate` n'implémente
     // pas `Drop` et ne touche AppKit que depuis le thread principal.
@@ -32,6 +45,9 @@ define_class!(
             menu.setDelegate(Some(ProtocolObject::from_ref(self)));
             App::install(mtm, menu);
             tracing::info!("icône de barre des menus prête");
+            for command in PENDING.with(|p| std::mem::take(&mut *p.borrow_mut())) {
+                run(command);
+            }
         }
 
         #[unsafe(method(applicationWillTerminate:))]
@@ -52,8 +68,8 @@ define_class!(
             for url in urls.iter() {
                 let Some(text) = url.absoluteString() else { continue };
                 match UrlCommand::parse(&text.to_string()) {
-                    Some(UrlCommand::Window) => app::with(App::open_window),
-                    Some(UrlCommand::Settings) => app::with(App::open_settings),
+                    Some(command) if app::is_ready() => run(command),
+                    Some(command) => PENDING.with(|p| p.borrow_mut().push(command)),
                     None => tracing::warn!("URL ofa:// inconnue ignorée"),
                 }
             }
