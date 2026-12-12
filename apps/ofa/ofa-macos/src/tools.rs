@@ -8,17 +8,29 @@ use ofa_core::actions::{self, ACTIONS_KEY, Action, GROUP_KEY, RawAction, TITLE_K
 use ofa_core::state::{self, Entry};
 use toolbox_kit::{system, toolbox};
 
-/// L'app installée : `/Applications/<SIGLE>.app` d'abord. macOS, lui, peut désigner
-/// une copie de compilation (`target/release`), qui n'est pas l'app de l'utilisateur.
+/// Chemin d'OFA lui-même (ex. `~/Applications/OFA.app`).
+pub fn own_path() -> String {
+    NSBundle::mainBundle().bundlePath().to_string()
+}
+
+/// L'app installée : `<SIGLE>.app` dans le dossier d'OFA (là où il installe les
+/// outils), puis dans `/Applications`. macOS, lui, peut désigner une copie de
+/// compilation (`target/release`), qui n'est pas l'app de l'utilisateur.
 pub fn app_url(bundle_id: &str) -> Option<Retained<NSURL>> {
     let initials = bundle_id.rsplit('.').next()?.to_uppercase();
-    let path = format!("/Applications/{initials}.app");
-    let url = NSURL::fileURLWithPath(&NSString::from_str(&path));
-    let matches = NSBundle::bundleWithURL(&url)
-        .and_then(|b| b.bundleIdentifier())
-        .is_some_and(|id| id.to_string() == bundle_id);
-    if matches {
-        return Some(url);
+    let own_dir = ofa_core::build::install_dir(None, &own_path());
+    let mut dirs = vec![own_dir.as_str()];
+    if own_dir != "/Applications" {
+        dirs.push("/Applications");
+    }
+    for dir in dirs {
+        let url = NSURL::fileURLWithPath(&NSString::from_str(&format!("{dir}/{initials}.app")));
+        let matches = NSBundle::bundleWithURL(&url)
+            .and_then(|b| b.bundleIdentifier())
+            .is_some_and(|id| id.to_string() == bundle_id);
+        if matches {
+            return Some(url);
+        }
     }
     NSWorkspace::sharedWorkspace()
         .URLForApplicationWithBundleIdentifier(&NSString::from_str(bundle_id))

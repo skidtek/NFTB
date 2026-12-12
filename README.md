@@ -4,7 +4,7 @@ La boîte à outils de SKStudio : des petites apps macOS natives, écrites en Ru
 
 | App | Ce qu'elle fait | Version |
 | --- | --- | --- |
-| [OFA — One For All](apps/ofa) | Le lanceur : retrouve, pilote et met à jour les outils de la boîte. | 0.3.0 |
+| [OFA — One For All](apps/ofa) | Le lanceur : retrouve, pilote et met à jour les outils de la boîte. | 0.3.1 |
 | [NFM — Never Forget Meeting](apps/nfm) | Alerte plein écran avant chaque réunion de votre agenda, avec « Rejoindre » en un clic. | 0.2.0 |
 | [NFP — Never Forget a Paste](apps/nfp) | Historique du presse-papiers : retrouver au clavier et recoller tout ce qui a été copié. | 0.2.0 |
 | [NFF — Never Forget a Frame](apps/nff) | Captures d'écran, annotation, pipette à couleurs et règle à pixels. | 0.3.1 |
@@ -71,11 +71,11 @@ cd ~/Developer/Toolbox
 make install APP=ofa
 ```
 
-OFA est construit, signé, copié dans `/Applications` et lancé. Il cherche le dépôt dans `~/Developer/Toolbox` : si vous l'avez cloné ailleurs, indiquez son dossier dans les Réglages d'OFA, onglet **Mises à jour**.
+OFA est construit, signé, copié dans `/Applications` et lancé. Pour l'installer ailleurs (sans droits d'administrateur, par exemple), indiquez le dossier : `INSTALL_DIR=~/Applications make install APP=ofa`. Il cherche le dépôt dans `~/Developer/Toolbox` : si vous l'avez cloné ailleurs, indiquez son dossier dans les Réglages d'OFA, onglet **Mises à jour**.
 
 **2. Installer les outils**
 
-Dans la fenêtre d'OFA, la section **À découvrir** présente chaque outil avec son résumé. Cliquez **Installer** sur ceux qui vous intéressent : OFA les compile, les copie dans `/Applications` et les lance. Installez-en d'autres quand vous voulez.
+Dans la fenêtre d'OFA, la section **À découvrir** présente chaque outil avec son résumé. Cliquez **Installer** sur ceux qui vous intéressent : OFA les compile, les copie dans son propre dossier (`/Applications` ou celui choisi avec `INSTALL_DIR`) et les lance. Installez-en d'autres quand vous voulez.
 
 **3. Rester à jour**
 

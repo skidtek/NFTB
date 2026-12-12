@@ -530,12 +530,18 @@ impl App {
             .iter()
             .chain(self.self_card.borrow().iter())
             .any(|c| c.tool.bundle_id == tool.bundle_id && c.needs_pull());
+        // Sur place pour une mise à jour, sinon à côté d'OFA.
+        let installed = tools::app_url(tool.bundle_id)
+            .and_then(|url| url.path())
+            .map(|path| path.to_string());
+        let install_dir = ofa_core::build::install_dir(installed.as_deref(), &tools::own_path());
         match crate::builder::Job::start(
             tool,
             &crate::source::folder(),
             was_running,
             first_install,
             pull,
+            &install_dir,
         ) {
             Ok(job) => {
                 *self.job.borrow_mut() = Some(job);

@@ -107,6 +107,7 @@ impl Job {
         was_running: bool,
         first_install: bool,
         pull: bool,
+        install_dir: &str,
     ) -> Result<Self, String> {
         let app = tool.initials.to_lowercase();
         let is_self = tool.bundle_id == ofa_core::BUNDLE_ID;
@@ -122,6 +123,7 @@ impl Job {
                 file,
                 "# OFA — {}make {target} APP={app}
 # dossier : {}
+# installation dans : {install_dir}
 # début : {}
 ",
                 if pull {
@@ -153,6 +155,7 @@ impl Job {
         let mut child = command
             .current_dir(folder)
             .env("PATH", path_env())
+            .env("INSTALL_DIR", install_dir)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -236,7 +239,7 @@ impl Job {
         }
     }
 
-    /// L'installation (copie dans /Applications) ne s'interrompt pas : l'app
+    /// L'installation (copie dans le dossier d’installation) ne s'interrompt pas : l'app
     /// resterait à moitié remplacée.
     pub fn can_cancel(&self) -> bool {
         !matches!(

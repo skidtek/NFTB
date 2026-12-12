@@ -176,6 +176,24 @@ pub fn self_install_path(running: &str) -> String {
     }
 }
 
+/// Dossier où installer un outil (`INSTALL_DIR` de `make place`) : là où il est
+/// déjà installé (une mise à jour le remplace sur place), sinon à côté d'OFA
+/// (ex. `~/Applications` pour qui n'a pas les droits sur `/Applications`).
+/// Une copie de compilation ne compte pas : `/Applications` par défaut.
+pub fn install_dir(installed_tool: Option<&str>, ofa: &str) -> String {
+    let parent = |path: &str| {
+        path.trim_end_matches('/')
+            .rsplit_once('/')
+            .map(|(dir, _)| dir.to_owned())
+            .filter(|dir| !dir.is_empty())
+    };
+    installed_tool
+        .filter(|p| !is_build_copy(p))
+        .and_then(parent)
+        .or_else(|| Some(ofa).filter(|p| !is_build_copy(p)).and_then(parent))
+        .unwrap_or_else(|| "/Applications".to_owned())
+}
+
 /// Une app dans `target/…` est une copie de compilation, pas une app installée.
 pub fn is_build_copy(path: &str) -> bool {
     path.contains("/target/release/") || path.contains("/target/debug/")
@@ -352,6 +370,24 @@ mod tests {
         assert!(
             script.ends_with("open -n -a '/Applications/l'\\''app.app' 'ofa://window'"),
             "la nouvelle version rouvre la fenêtre"
+        );
+    }
+
+    #[test]
+    fn tools_install_where_they_are_or_next_to_ofa() {
+        let home_ofa = "/Users/moi/Applications/OFA.app";
+        assert_eq!(install_dir(None, home_ofa), "/Users/moi/Applications");
+        assert_eq!(
+            install_dir(Some("/Applications/NFM.app"), home_ofa),
+            "/Applications",
+            "une mise à jour remplace l'app sur place"
+        );
+        assert_eq!(install_dir(None, "/Applications/OFA.app"), "/Applications");
+        let build = "/x/Toolbox/target/release/OFA.app";
+        assert_eq!(install_dir(None, build), "/Applications");
+        assert_eq!(
+            install_dir(Some("/x/Toolbox/target/release/NFM.app"), home_ofa),
+            "/Users/moi/Applications"
         );
     }
 

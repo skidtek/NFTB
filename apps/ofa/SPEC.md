@@ -112,7 +112,7 @@ La comparaison des versions (semver), le comptage et le tri sont du Rust pur dan
 
 **Installer et mettre à jour** (OFA compile lui-même)
 
-- OFA lance `make place APP=<app>` dans le dossier source (construit, signe, arrête l'outil et remplace l'app dans /Applications sans la lancer ; `PATH` complété de `~/.cargo/bin` et Homebrew), **une compilation à la fois** (file d'attente). La sortie est lue dans un fil à part ; l'étape (Compilation, Signature, Installation) et la barre avancent avec elle.
+- OFA lance `make place APP=<app>` dans le dossier source (construit, signe, arrête l'outil et remplace l'app sans la lancer, avec `INSTALL_DIR` : le dossier où l'outil est déjà installé, sinon celui d'OFA, par exemple `~/Applications` ; `PATH` complété de `~/.cargo/bin` et Homebrew), **une compilation à la fois** (file d'attente). La sortie est lue dans un fil à part ; l'étape (Compilation, Signature, Installation) et la barre avancent avec elle.
 - **Annuler** arrête make, cargo et rustc d'un coup (groupe de processus) ; impossible pendant l'Installation, qui ne doit pas s'interrompre. Quitter OFA annule aussi la compilation en cours.
 - Un outil en marche est quitté puis relancé après l'installation ; un outil arrêté reste arrêté ; un outil installé pour la première fois est lancé.
 - Journal complet dans `~/Library/Logs/com.skstudio.ofa/<app>.log` ; en cas d'échec, la carte dit l'étape et la dernière ligne d'erreur, avec « Voir le journal ».
