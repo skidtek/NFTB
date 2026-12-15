@@ -11,7 +11,7 @@ Tout ce qui a été ajouté, du plus récent au plus ancien.
 | NFM — Never Forget Meeting | [0.2.0](#nfm-v0.2.0) · [0.1.0](#nfm-v0.1.0) |
 | NFP — Never Forget a Paste | [0.4.0](#nfp-v0.4.0) · [0.3.0](#nfp-v0.3.0) · [0.2.0](#nfp-v0.2.0) · [0.1.0](#nfp-v0.1.0) |
 | NLF — Never Lose Focus | [0.3.0](#nlf-v0.3.0) · [0.2.0](#nlf-v0.2.0) · [0.1.0](#nlf-v0.1.0) |
-| OFA — One For All | [0.3.1](#ofa-v0.3.1) · [0.3.0](#ofa-v0.3.0) · [0.2.2](#ofa-v0.2.2) · [0.2.1](#ofa-v0.2.1) · [0.2.0](#ofa-v0.2.0) · [0.1.1](#ofa-v0.1.1) · [0.1.0](#ofa-v0.1.0) |
+| OFA — One For All | [0.4.0](#ofa-v0.4.0) · [0.3.1](#ofa-v0.3.1) · [0.3.0](#ofa-v0.3.0) · [0.2.2](#ofa-v0.2.2) · [0.2.1](#ofa-v0.2.1) · [0.2.0](#ofa-v0.2.0) · [0.1.1](#ofa-v0.1.1) · [0.1.0](#ofa-v0.1.0) |
 
 <!-- 2026-12-15 -->
 ## 15 décembre 2026
@@ -57,6 +57,14 @@ Pendant le focus, un bouton fleurit puis mûrit sur la branche du jour ; termin�
 ### NLF 0.1.0 : Un minuteur de focus dans la barre des menus
 
 Choisissez une durée à la minute près sur la réglette, démarrez, et la pause s'enchaîne toute seule. Une session interrompue par un redémarrage se reprend là où elle en était. Chaque focus terminé donne une orange.
+
+<a id="ofa-v0.4.0"></a>
+
+### OFA 0.4.0 : NLF rejoint la boîte à outils
+
+Never Lose Focus est un minuteur de focus dans la barre des menus, où chaque session fait mûrir une orange. Il s'installe d'un clic depuis la fenêtre One For All, qui le tient ensuite à jour. Ces annonces se règlent dans Réglages → Général → Nouveautés.
+
+![Fenêtre One For All : la carte de NLF, avec son bouton Installer](../apps/ofa/ofa-macos/nouveautes/nlf-au-catalogue.jpg)
 
 <!-- 2026-12-12 -->
 ## 12 décembre 2026

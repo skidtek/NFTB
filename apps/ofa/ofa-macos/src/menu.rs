@@ -129,6 +129,12 @@ pub fn fill(
     menu.addItem(&separator(mtm));
     menu.addItem(&menu_item(
         mtm,
+        "Nouveautés d'OFA…",
+        Some(sel!(openWhatsNew:)),
+        "",
+    ));
+    menu.addItem(&menu_item(
+        mtm,
         "Réglages d'OFA…",
         Some(sel!(openSettings:)),
         ",",

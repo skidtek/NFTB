@@ -229,6 +229,16 @@ fn turn(step: isize) {
     }
 }
 
+/// « Nouveautés de NFP », « Nouveautés d'OFA » : pour un sigle, lu lettre à lettre.
+fn heading_of(initials: &str) -> String {
+    let link = if initials.starts_with(['A', 'E', 'I', 'O', 'U', 'Y']) {
+        "d'"
+    } else {
+        "de "
+    };
+    format!("Nouveautés {link}{initials}")
+}
+
 /// Prépare la fenêtre sur sa première page, sans l'afficher.
 fn open(mtm: MainThreadMarker, notes: Notes, pages: Vec<usize>) -> Retained<NSWindow> {
     UI.with(|cell| {
@@ -260,7 +270,7 @@ impl Ui {
         fixed_size(&icon, 52.0, 52.0);
         // SAFETY: constantes de graisse fournies par AppKit.
         let (bold, semibold) = unsafe { (NSFontWeightBold, NSFontWeightSemibold) };
-        let heading = label(mtm, &format!("Nouveautés de {}", notes.identity.initials));
+        let heading = label(mtm, &heading_of(notes.identity.initials));
         heading.setFont(Some(&NSFont::systemFontOfSize_weight(22.0, bold)));
         let version = label(mtm, "");
         version.setTextColor(Some(&NSColor::secondaryLabelColor()));

@@ -22,6 +22,7 @@ use toolbox_kit::login_item::LoginItem;
 use toolbox_kit::settings_window::{AppIdentity, SettingsWindow, Tab, scrolling_list};
 use toolbox_kit::shortcut_recorder::ShortcutRecorder;
 use toolbox_kit::shortcut_registry::{self, Registration};
+use toolbox_kit::whats_new;
 
 use crate::{app, tools};
 
@@ -588,6 +589,10 @@ fn general(
             [
                 label(mtm, "Barre des menus :"),
                 column(mtm, &[&status, &undiscovered]),
+            ],
+            [
+                label(mtm, "Nouveautés :"),
+                whats_new::control(mtm, crate::news::NOTES),
             ],
         ],
     )

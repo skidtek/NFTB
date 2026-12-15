@@ -7,7 +7,7 @@ use std::rc::Rc;
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSApplication, NSMenu, NSPasteboard, NSPasteboardTypeString};
-use objc2_foundation::{NSString, NSUserDefaults};
+use objc2_foundation::{NSBundle, NSString, NSUserDefaults};
 use ofa_core::CATALOG;
 use ofa_core::state::{Entry, ToolState};
 use toolbox_kit::appearance::{self, Appearance};
@@ -18,9 +18,10 @@ use toolbox_kit::settings_window::bundle_version;
 use toolbox_kit::shortcut_registry;
 use toolbox_kit::system::{self, Observer, Timer};
 use toolbox_kit::toolbox;
+use toolbox_kit::whats_new;
 
 use crate::settings::{self, SettingsState, SettingsTarget, SettingsUi};
-use crate::{menu, tools};
+use crate::{menu, news, tools};
 
 /// Icône de barre des menus : le pictogramme d'OFA (grille 3 × 3 dans un carré,
 /// tuile centrale pleine), dessiné en « template » pour suivre les couleurs de la
@@ -102,6 +103,14 @@ fn set_bool_pref(key: &str, on: bool) {
     NSUserDefaults::standardUserDefaults().setBool_forKey(on, &NSString::from_str(key));
 }
 
+/// OFA a-t-il déjà servi sur ce Mac ? Il y a alors laissé des préférences.
+fn has_served() -> bool {
+    NSBundle::mainBundle()
+        .bundleIdentifier()
+        .and_then(|id| NSUserDefaults::standardUserDefaults().persistentDomainForName(&id))
+        .is_some_and(|domain| !domain.is_empty())
+}
+
 fn show_status() -> bool {
     bool_pref(SHOW_STATUS_KEY)
 }
@@ -181,6 +190,8 @@ pub struct App {
 impl App {
     /// Crée l'app et l'installe pour ce thread. À appeler une fois, au lancement.
     pub fn install(mtm: MainThreadMarker, menu: Retained<NSMenu>) {
+        // Avant toute écriture : mise à jour, ou première installation ?
+        let existing_user = has_served();
         let icon = MenuBarIcon::with_image(mtm, &launcher_icon(), LABEL);
         icon.set_menu(&menu);
         let app = Rc::new(Self {
@@ -231,6 +242,7 @@ impl App {
         crate::github::check_if_due(true);
         app.background_check();
         app.dev_build();
+        whats_new::show_after_update(mtm, news::NOTES, existing_user);
     }
 
     // --- Fenêtre One For All ---------------------------------------------------------

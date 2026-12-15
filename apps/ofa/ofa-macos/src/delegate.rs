@@ -120,6 +120,11 @@ define_class!(
             app::with(App::open_settings);
         }
 
+        #[unsafe(method(openWhatsNew:))]
+        fn open_whats_new(&self, _sender: &NSMenuItem) {
+            toolbox_kit::whats_new::show(self.mtm(), crate::news::NOTES);
+        }
+
         #[unsafe(method(openWindow:))]
         fn open_window(&self, _sender: &NSMenuItem) {
             app::with(App::open_window);

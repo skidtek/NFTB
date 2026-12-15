@@ -40,7 +40,7 @@ impl Tool {
 }
 
 /// Les outils connus, dans l'ordre d'affichage.
-pub const CATALOG: [Tool; 5] = [
+pub const CATALOG: [Tool; 6] = [
     Tool {
         bundle_id: "com.skstudio.nfm",
         initials: "NFM",
@@ -75,6 +75,13 @@ pub const CATALOG: [Tool; 5] = [
         full_name: "Never Lose Stats",
         summary: "L’état du Mac dans la barre des menus, à commencer par un voyant réseau.",
         scheme: "nls",
+    },
+    Tool {
+        bundle_id: "com.skstudio.nlf",
+        initials: "NLF",
+        full_name: "Never Lose Focus",
+        summary: "Un minuteur de focus : chaque session terminée donne un fruit.",
+        scheme: "nlf",
     },
 ];
 

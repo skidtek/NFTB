@@ -5,6 +5,7 @@ mod builder;
 mod delegate;
 mod github;
 mod menu;
+mod news;
 mod settings;
 mod source;
 mod tools;
