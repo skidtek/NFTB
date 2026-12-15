@@ -105,6 +105,25 @@ pub fn after(seconds: f64, job: fn()) -> Timer {
     Timer { timer }
 }
 
+/// Horloge continue, en millisecondes depuis une origine quelconque : elle avance
+/// pendant la veille et ignore les changements d'heure. (`std::time::Instant`
+/// s'arrête pendant la veille sur macOS ; `CLOCK_MONOTONIC` non, voir
+/// `man clock_gettime`.)
+pub fn continuous_millis() -> i64 {
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `time` est une structure valide, écrite par l'appel.
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut time) };
+    time.tv_sec * 1000 + time.tv_nsec / 1_000_000
+}
+
+/// Décalage du fuseau horaire actuel par rapport à UTC, en secondes.
+pub fn utc_offset() -> i32 {
+    objc2_foundation::NSTimeZone::localTimeZone().secondsFromGMT() as i32
+}
+
 /// Vrai si une app installée sait ouvrir cette URL (ex. schéma `msteams:`).
 pub fn can_open(url: &str) -> bool {
     NSURL::URLWithString(&NSString::from_str(url)).is_some_and(|url| {

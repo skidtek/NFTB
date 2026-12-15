@@ -169,6 +169,14 @@ impl FloatingPanel {
         self.makeKeyAndOrderFront(None);
     }
 
+    /// Montre le panneau sans lui donner le clavier : la saisie en cours ailleurs
+    /// continue. Un clic dedans le lui donne. Sans clavier, il ne se ferme pas de
+    /// lui-même au clic ailleurs : à l'app de prévoir quand le fermer.
+    pub fn present_quietly(&self, frame: NSRect) {
+        self.setFrame_display(frame, true);
+        self.orderFrontRegardless();
+    }
+
     pub fn dismiss(&self) {
         if self.isVisible() {
             quick_look::close(self.mtm());

@@ -17,6 +17,9 @@ members = [
     "apps/ncb/ncb-core",
     "apps/ncb/ncb-macos",
     "apps/ncb/ncb",
+    "apps/nlf/nlf-core",
+    "apps/nlf/nlf-macos",
+    "apps/nlf/nlf",
 ]
 
 [workspace.package]
@@ -46,6 +49,8 @@ nff-core = { path = "apps/nff/nff-core" }
 nff-macos = { path = "apps/nff/nff-macos" }
 ncb-core = { path = "apps/ncb/ncb-core" }
 ncb-macos = { path = "apps/ncb/ncb-macos" }
+nlf-core = { path = "apps/nlf/nlf-core" }
+nlf-macos = { path = "apps/nlf/nlf-macos" }
 
 [profile.release]
 lto = "thin"

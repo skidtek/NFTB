@@ -12,6 +12,7 @@ objc2-foundation.workspace = true
 objc2-app-kit.workspace = true
 block2.workspace = true
 tracing.workspace = true
+libc = "0.2"
 
 [dependencies]
 objc2-application-services = { version = "0.3.2", default-features = false, features = ["std", "HIServices", "AXUIElement"] }

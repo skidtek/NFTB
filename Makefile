@@ -8,12 +8,12 @@ APP ?= nfm
 INSTALL_DIR ?= /Applications
 DEST = $(patsubst ~%,$(HOME)%,$(INSTALL_DIR))
 # Crates en Rust pur, testés par make check (un par app).
-CORE_CRATES := ofa nfm nfp nff ncb-core
+CORE_CRATES := ofa nfm nfp nff ncb nlf-core
 PLIST := apps/$(APP)/$(APP)/Info.plist
 NAME = $(shell /usr/libexec/PlistBuddy -c "Print :CFBundleName" $(PLIST))
 EXECUTABLE = $(shell /usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" $(PLIST))
 
-.PHONY: bundle place install run stop check clean
+.PHONY: bundle place install run stop check nouveautes clean
 
 bundle:
 	./scripts/bundle.sh $(APP)
@@ -35,6 +35,10 @@ install: place
 
 run: bundle stop
 	open "target/release/$(NAME).app"
+
+# Met à jour nouveautes/README.md, l'historique illustré de toutes les apps.
+nouveautes:
+	./scripts/nouveautes.py
 
 # Toutes les apps : page « Nouveautés » de chaque fonction nouvelle, format, lints,
 # tests des crates en Rust pur (*-core).

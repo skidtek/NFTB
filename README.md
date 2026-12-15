@@ -9,8 +9,11 @@ La boîte à outils de SKStudio : des petites apps macOS natives, écrites en Ru
 | [NFP — Never Forget a Paste](apps/nfp) | Historique du presse-papiers : retrouver au clavier et recoller tout ce qui a été copié. | 0.4.0 |
 | [NFF — Never Forget a Frame](apps/nff) | Captures d'écran, annotation, pipette à couleurs et règle à pixels. | 0.3.1 |
 | [NCB — Never a Crowded Bar](apps/ncb) | Une barre des menus jamais encombrée : les icônes utiles visibles, les autres rangées. | 0.1.2 |
+| [NLF — Never Lose Focus](apps/nlf) | Un minuteur de focus dans la barre des menus, où chaque session donne un fruit. | 0.3.0 |
 
 D'autres outils arrivent : ils seront ajoutés ici au fil de leur publication.
+
+**[Voir toutes les nouveautés, version par version →](nouveautes/README.md)**
 
 ## Aperçu
 

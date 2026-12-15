@@ -1,0 +1,198 @@
+# Les nouveautés de la boîte à outils
+
+Tout ce qui a été ajouté, du plus récent au plus ancien.
+
+<!-- Page écrite par scripts/nouveautes.py (make nouveautes) : ne pas la modifier à la main. -->
+
+| App | Versions |
+| --- | --- |
+| NCB — Never a Crowded Bar | [0.1.2](#ncb-v0.1.2) · [0.1.1](#ncb-v0.1.1) · [0.1.0](#ncb-v0.1.0) |
+| NFF — Never Forget a Frame | [0.3.1](#nff-v0.3.1) · [0.3.0](#nff-v0.3.0) · [0.2.0](#nff-v0.2.0) · [0.1.0](#nff-v0.1.0) |
+| NFM — Never Forget Meeting | [0.2.0](#nfm-v0.2.0) · [0.1.0](#nfm-v0.1.0) |
+| NFP — Never Forget a Paste | [0.4.0](#nfp-v0.4.0) · [0.3.0](#nfp-v0.3.0) · [0.2.0](#nfp-v0.2.0) · [0.1.0](#nfp-v0.1.0) |
+| NLF — Never Lose Focus | [0.3.0](#nlf-v0.3.0) · [0.2.0](#nlf-v0.2.0) · [0.1.0](#nlf-v0.1.0) |
+| OFA — One For All | [0.3.1](#ofa-v0.3.1) · [0.3.0](#ofa-v0.3.0) · [0.2.2](#ofa-v0.2.2) · [0.2.1](#ofa-v0.2.1) · [0.2.0](#ofa-v0.2.0) · [0.1.1](#ofa-v0.1.1) · [0.1.0](#ofa-v0.1.0) |
+
+<!-- 2026-12-15 -->
+## 15 décembre 2026
+
+<a id="nfp-v0.4.0"></a>
+
+### NFP 0.4.0 : La fenêtre « Nouveautés »
+
+Après une mise à jour, une petite fenêtre présente une fois ce qui change, avec une capture d'écran. Elle se rouvre depuis le menu et se désactive dans les Réglages.
+
+<a id="nfp-v0.3.0"></a>
+
+### NFP 0.3.0 : L'aperçu des liens
+
+Les liens copiés montrent le titre et l'image de leur page. NFP charge pour cela les pages des liens affichés, sauf celles qui semblent contenir un code secret. Pour s'en passer : Réglages → Confidentialité → Aperçu des liens.
+
+![Bandeau d'historique : trois liens avec l'image et le titre de leur page](../apps/nfp/nfp-macos/nouveautes/apercu-liens.jpg)
+
+### NFP 0.3.0 : Le fond du bandeau au choix
+
+Verre dépoli, verre clair, ou transparent : les tuiles flottent alors directement sur votre écran. À choisir dans Réglages → Général → Fond du bandeau.
+
+![Bandeau transparent : les tuiles flottent sur le fond d'écran](../apps/nfp/nfp-macos/nouveautes/fond-transparent.jpg)
+
+<a id="nlf-v0.3.0"></a>
+
+### NLF 0.3.0 : Chaque focus fait mûrir une orange
+
+Pendant le focus, un bouton fleurit puis mûrit sur la branche du jour ; terminé, il reste une orange. Ajoutez une tâche et ses étapes sous le temps (⌘T) pour lui attribuer vos oranges. Pour des points à la place : Réglages → Récolte → Décor.
+
+![Panneau de NLF : des oranges sur la branche du jour, un fruit qui mûrit, une tâche et ses étapes](../apps/nlf/nlf-macos/nouveautes/branche.jpg)
+
+<a id="nlf-v0.2.0"></a>
+
+### NLF 0.2.0 : Le panneau s'ouvre à la fin du décompte
+
+À la fin d'un focus ou d'une pause, le panneau apparaît 10 secondes avec la suite à donner. Il ne prend pas le clavier : vous pouvez continuer à écrire. Pour s'en passer : Réglages → Rythme → Fin du décompte.
+
+![Panneau de NLF sous la barre des menus : la pause commence, une orange de plus](../apps/nlf/nlf-macos/nouveautes/panneau-fin.jpg)
+
+<a id="nlf-v0.1.0"></a>
+
+### NLF 0.1.0 : Un minuteur de focus dans la barre des menus
+
+Choisissez une durée à la minute près sur la réglette, démarrez, et la pause s'enchaîne toute seule. Une session interrompue par un redémarrage se reprend là où elle en était. Chaque focus terminé donne une orange.
+
+<!-- 2026-12-12 -->
+## 12 décembre 2026
+
+<a id="ofa-v0.3.1"></a>
+
+### OFA 0.3.1 : Les outils s'installent à côté d'OFA
+
+Le dossier d'installation est réglable (`INSTALL_DIR`) : pratique sans droits d'administrateur, avec `~/Applications` par exemple.
+
+<!-- 2026-12-09 -->
+## 9 décembre 2026
+
+<a id="nff-v0.3.1"></a>
+
+### NFF 0.3.1 : Un texte posé se modifie
+
+Un double-clic sur un texte déjà placé, ou un clic avec l'outil Texte, permet de le corriger.
+
+<a id="nff-v0.3.0"></a>
+
+### NFF 0.3.0 : Des pastilles en plusieurs séries
+
+Chaque couleur a sa propre suite de numéros. Le prochain numéro se choisit dans un champ, et ⌥↓ repart de 1.
+
+<a id="nff-v0.2.0"></a>
+
+### NFF 0.2.0 : La capture défilante
+
+NFF fait défiler une fenêtre ou une zone et assemble une seule longue image. ⎋ ou un clic l'arrête. ⌃⇧L rouvre la dernière capture, et l'historique s'affiche à gauche dans l'éditeur.
+
+<a id="ofa-v0.3.0"></a>
+
+### OFA 0.3.0 : NLS rejoint le catalogue
+
+NLS — Never Lose Stats est ajouté à la liste des outils d'OFA.
+
+<a id="ofa-v0.2.2"></a>
+
+### OFA 0.2.2 : La fenêtre revient après la mise à jour d'OFA
+
+Quand OFA se met à jour lui-même, sa fenêtre se rouvre toute seule.
+
+<a id="ofa-v0.2.1"></a>
+
+### OFA 0.2.1 : La nouvelle version s'affiche aussitôt
+
+Une app mise à jour ne reste plus affichée à son ancien numéro.
+
+<!-- 2026-12-08 -->
+## 8 décembre 2026
+
+<a id="ncb-v0.1.2"></a>
+
+### NCB 0.1.2 : L'icône de l'app simplifiée
+
+La pastille « ‹‹ » disparaît de l'icône de l'app.
+
+<a id="ncb-v0.1.1"></a>
+
+### NCB 0.1.1 : Une icône en trois points
+
+L'icône de NCB ne se confond plus avec le chevron de macOS.
+
+<a id="ncb-v0.1.0"></a>
+
+### NCB 0.1.0 : L'inventaire de la barre des menus
+
+NCB recense les icônes présentes dans la barre des menus : la première étape pour ne garder sous les yeux que les plus utiles.
+
+<a id="ofa-v0.2.0"></a>
+
+### OFA 0.2.0 : NCB rejoint le catalogue
+
+NCB — Never a Crowded Bar s'installe et se met à jour depuis la fenêtre d'OFA.
+
+<!-- 2026-12-07 -->
+## 7 décembre 2026
+
+<a id="nfm-v0.2.0"></a>
+
+### NFM 0.2.0 : Le rappel répond au clavier partout
+
+⎋ l'ignore et ↩ rejoint la réunion, même si vous travaillez dans une autre app. Un lien qui n'est pas une visio s'ouvre aussi, avec « Ouvrir le lien ». S'ajoutent l'apparence claire ou sombre, la couleur d'accentuation et un raccourci pour rejoindre la prochaine réunion.
+
+<a id="nfp-v0.2.0"></a>
+
+### NFP 0.2.0 : Renommer une tuile
+
+⌘R donne un nom à un élément copié, et ce nom se retrouve à la recherche. L'enregistrement peut aussi se mettre en pause pour 5, 15 ou 30 minutes, 1 heure, ou jusqu'à la reprise.
+
+<a id="ofa-v0.1.1"></a>
+
+### OFA 0.1.1 : Seules les versions validées s'installent
+
+OFA ne compile plus que la branche principale du dépôt, et l'explique clairement quand une autre est ouverte.
+
+<!-- 2026-12-02 -->
+## 2 décembre 2026
+
+<a id="nff-v0.1.0"></a>
+
+### NFF 0.1.0 : Capturer, annoter, mesurer
+
+⌃⇧1 ouvre la barre de capture : écran, fenêtre, zone, texte à copier, pipette à couleurs et mesure en pixels. L'éditeur ajoute flèches, formes, texte, flou et numéros. L'historique et les images épinglées gardent tout sous la main.
+
+![Barre de capture de NFF](../docs/screenshots/nff-barre.png)
+
+![Éditeur d'annotations de NFF](../docs/screenshots/nff-editeur.png)
+
+<a id="ofa-v0.1.0"></a>
+
+### OFA 0.1.0 : Un lanceur pour toute la boîte à outils
+
+Une fenêtre réunit les outils, leur état et leurs mises à jour. OFA les compile, les installe et les lance, regroupe leurs icônes si vous le souhaitez et évite que deux raccourcis se gênent.
+
+![Fenêtre One For All, en grille](../docs/screenshots/ofa-grille.png)
+
+<!-- 2026-11-29 -->
+## 29 novembre 2026
+
+<a id="nfp-v0.1.0"></a>
+
+### NFP 0.1.0 : Tout ce que vous copiez, à portée de clavier
+
+⌘⇧V ouvre le bandeau de l'historique : recherche, filtres, et collage direct dans l'app active. Les éléments à garder s'épinglent dans des tableaux nommés et colorés. Durée de conservation et exclusions se choisissent dans les Réglages.
+
+![Bandeau de l'historique de NFP](../docs/screenshots/nfp-historique.png)
+
+<!-- 2026-11-28 -->
+## 28 novembre 2026
+
+<a id="nfm-v0.1.0"></a>
+
+### NFM 0.1.0 : Plus une réunion manquée
+
+Une alerte plein écran s'affiche avant chaque réunion de votre agenda. Un clic suffit pour rejoindre la visio, reporter le rappel ou l'ignorer. Les réunions du jour sont aussi dans le menu.
+
+![Alerte plein écran de NFM avant une réunion](../docs/screenshots/nfm-alerte.png)

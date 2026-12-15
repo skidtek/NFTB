@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>com.skstudio.nlf</string>
+	<key>CFBundleName</key>
+	<string>NLF</string>
+	<key>CFBundleDisplayName</key>
+	<string>Never Lose Focus</string>
+	<key>CFBundleExecutable</key>
+	<string>nlf</string>
+	<key>CFBundleIconFile</key>
+	<string>NLF</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>__VERSION__</string>
+	<key>CFBundleVersion</key>
+	<string>__BUILD__</string>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>fr</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>26.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSAppSleepDisabled</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>© SKStudio</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.skstudio.nlf</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>nlf</string>
+			</array>
+		</dict>
+	</array>
+	<key>ToolboxModule</key>
+	<true/>
+	<key>ToolboxDisplayName</key>
+	<string>NLF</string>
+	<key>ToolboxFullName</key>
+	<string>Never Lose Focus</string>
+	<key>ToolboxSummary</key>
+	<string>Un minuteur de focus dans la barre des menus, où chaque session donne un fruit.</string>
+	<key>ToolboxActions</key>
+	<array>
+		<dict>
+			<key>Title</key>
+			<string>Ouvrir le panneau</string>
+			<key>URL</key>
+			<string>nlf://panel</string>
+		</dict>
+		<dict>
+			<key>Title</key>
+			<string>Démarrer ou mettre en pause</string>
+			<key>URL</key>
+			<string>nlf://toggle</string>
+		</dict>
+		<dict>
+			<key>Title</key>
+			<string>Prolonger le focus</string>
+			<key>URL</key>
+			<string>nlf://extend</string>
+		</dict>
+		<dict>
+			<key>Title</key>
+			<string>Réglages</string>
+			<key>URL</key>
+			<string>nlf://settings</string>
+		</dict>
+	</array>
+</dict>
+</plist>

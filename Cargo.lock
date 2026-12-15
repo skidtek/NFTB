@@ -323,6 +323,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "nlf"
+version = "0.3.0"
+dependencies = [
+ "nlf-macos",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "nlf-core"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+]
+
+[[package]]
+name = "nlf-macos"
+version = "0.1.0"
+dependencies = [
+ "nlf-core",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "toolbox-kit",
+ "tracing",
+]
+
+[[package]]
 name = "nu-ansi-term"
 version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -838,6 +866,7 @@ name = "toolbox-kit"
 version = "0.1.0"
 dependencies = [
  "block2",
+ "libc",
  "objc2",
  "objc2-app-kit",
  "objc2-application-services",

@@ -29,7 +29,10 @@ if [ $# -eq 0 ]; then
   done
 fi
 
+# L'historique global (nouveautes/README.md) connaît la version de chaque app.
 fail=0
+./scripts/nouveautes.py --check || fail=1
+
 problem() {
   echo "$1" >&2
   fail=1

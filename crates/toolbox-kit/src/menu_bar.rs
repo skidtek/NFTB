@@ -2,12 +2,50 @@
 
 use objc2::Message;
 use objc2::rc::Retained;
-use objc2::runtime::Sel;
-use objc2::{MainThreadMarker, MainThreadOnly};
+use objc2::runtime::{AnyObject, NSObject, Sel};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSImage, NSMenu, NSMenuItem, NSStatusBar, NSStatusItem, NSVariableStatusItemLength,
+    NSApplication, NSEventMask, NSEventModifierFlags, NSEventType, NSImage, NSMenu, NSMenuItem,
+    NSStatusBar, NSStatusItem, NSVariableStatusItemLength,
 };
-use objc2_foundation::NSString;
+use objc2_foundation::{NSObjectProtocol, NSRect, NSString};
+
+/// Clic sur une icône sans menu attaché (voir [`MenuBarIcon::set_click`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Click {
+    Primary,
+    /// Clic droit, ou clic avec ⌃.
+    Secondary,
+}
+
+define_class!(
+    // SAFETY: NSObject sans `Drop`, utilisé sur le thread principal.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "TKMenuBarClickTarget"]
+    #[ivars = fn(Click)]
+    struct ClickTarget;
+
+    // SAFETY: NSObjectProtocol n'a aucune exigence supplémentaire.
+    unsafe impl NSObjectProtocol for ClickTarget {}
+
+    impl ClickTarget {
+        #[unsafe(method(iconClicked:))]
+        fn icon_clicked(&self, _sender: Option<&AnyObject>) {
+            let event = NSApplication::sharedApplication(self.mtm()).currentEvent();
+            let secondary = event.is_some_and(|e| {
+                e.r#type() == NSEventType::RightMouseDown
+                    || (e.r#type() == NSEventType::LeftMouseDown
+                        && e.modifierFlags().contains(NSEventModifierFlags::Control))
+            });
+            (self.ivars())(if secondary {
+                Click::Secondary
+            } else {
+                Click::Primary
+            });
+        }
+    }
+);
 
 /// Une icône dans la barre des menus, dessinée avec un SF Symbol « template »
 /// (elle suit donc automatiquement le mode clair/sombre).
@@ -25,6 +63,8 @@ pub struct MenuBarIcon {
     template: std::cell::Cell<bool>,
     /// Police à chiffres fixes déjà posée sur le bouton.
     value_font: std::cell::Cell<bool>,
+    /// Cible des clics quand l'icône n'ouvre pas un menu (le bouton ne la retient pas).
+    click: std::cell::RefCell<Option<Retained<ClickTarget>>>,
 }
 
 impl MenuBarIcon {
@@ -39,6 +79,7 @@ impl MenuBarIcon {
             badge: Default::default(),
             template: std::cell::Cell::new(true),
             value_font: std::cell::Cell::new(false),
+            click: Default::default(),
         };
         icon.set_symbol(symbol, label);
         icon
@@ -55,6 +96,7 @@ impl MenuBarIcon {
             badge: Default::default(),
             template: std::cell::Cell::new(true),
             value_font: std::cell::Cell::new(false),
+            click: Default::default(),
         };
         icon.render();
         icon
@@ -141,6 +183,53 @@ impl MenuBarIcon {
     /// Attache le menu affiché au clic sur l'icône.
     pub fn set_menu(&self, menu: &NSMenu) {
         self.item.setMenu(Some(menu));
+    }
+
+    /// Appelle `handler` au clic, au lieu d'ouvrir un menu (ex. pour un panneau).
+    /// À l'appui du bouton, comme les menus, et non à son relâchement.
+    pub fn set_click(&self, handler: fn(Click)) {
+        let Some(button) = self.item.button(self.mtm) else {
+            return;
+        };
+        let target = ClickTarget::alloc(self.mtm).set_ivars(handler);
+        // SAFETY: `init` de NSObject, appelé une seule fois.
+        let target: Retained<ClickTarget> = unsafe { msg_send![super(target), init] };
+        // SAFETY: la cible est gardée vivante par `self`, avec l'icône ; l'action existe.
+        unsafe {
+            button.setTarget(Some(&target));
+            button.setAction(Some(sel!(iconClicked:)));
+        }
+        button.sendActionOn(NSEventMask::LeftMouseDown | NSEventMask::RightMouseDown);
+        *self.click.borrow_mut() = Some(target);
+    }
+
+    /// Montre `menu` sous l'icône, une fois (clic droit sur une icône à panneau).
+    /// Ne rend la main qu'à la fermeture du menu.
+    pub fn pop_up(&self, menu: &NSMenu) {
+        self.item.setMenu(Some(menu));
+        self.open_menu();
+        self.item.setMenu(None);
+    }
+
+    /// Place de l'icône à l'écran ; `None` si elle est masquée ou hors des écrans
+    /// (rangée par un gestionnaire de barre).
+    pub fn screen_frame(&self) -> Option<NSRect> {
+        if !self.item.isVisible() {
+            return None;
+        }
+        let frame = self.item.button(self.mtm)?.window()?.frame();
+        let middle = frame.origin.x + frame.size.width / 2.0;
+        let top = frame.origin.y + frame.size.height;
+        objc2_app_kit::NSScreen::screens(self.mtm)
+            .iter()
+            .any(|screen| {
+                let f = screen.frame();
+                middle >= f.origin.x
+                    && middle <= f.origin.x + f.size.width
+                    && frame.origin.y >= f.origin.y
+                    && top <= f.origin.y + f.size.height + 1.0
+            })
+            .then_some(frame)
     }
 
     /// Texte court à droite de l'icône (ex. « dans 12 min ») ; `None` pour l'icône seule.

@@ -180,3 +180,41 @@ func drawNLS(_ ctx: CGContext) {
         fill(ctx, bar, Palette.navy, shadow: 0)
     }
 }
+
+/// NLF (focus) : une tranche d'orange blanc chaud dont les quartiers forment un
+/// cadran, un seul quartier orange vif (la session faite), aiguille et feuille
+/// bleu nuit.
+func drawNLF(_ ctx: CGContext) {
+    let center = CGPoint(x: 512, y: 548)
+    // La feuille, derrière la tranche.
+    let leaf = CGMutablePath()
+    leaf.move(to: CGPoint(x: 520, y: 262))
+    leaf.addQuadCurve(to: CGPoint(x: 720, y: 150), control: CGPoint(x: 560, y: 134))
+    leaf.addQuadCurve(to: CGPoint(x: 520, y: 262), control: CGPoint(x: 700, y: 276))
+    fill(ctx, leaf, Palette.navy, shadow: 16)
+    fill(ctx, circle(center, 306), Palette.paper, shadow: 30)
+    // Huit quartiers aux coins arrondis, séparés par la membrane blanche.
+    for i in 0..<8 {
+        let start = CGFloat(i) * 45
+        let middle = start + 22.5
+        // Décalé vers l'extérieur : l'écart entre quartiers est constant.
+        let tip = onCircle(center, 46, middle)
+        let wedge = CGMutablePath()
+        wedge.move(to: tip)
+        for step in 0...12 {
+            wedge.addLine(to: onCircle(center, 246, start + 5 + CGFloat(step) * 35 / 12))
+        }
+        wedge.closeSubpath()
+        let color = i == 0 ? Palette.accent : Palette.soft
+        solid(ctx, wedge, color)
+        // Contour de même couleur à jointures rondes : coins adoucis.
+        ctx.setStrokeColor(color)
+        ctx.setLineWidth(22)
+        ctx.setLineJoin(.round)
+        ctx.addPath(wedge)
+        ctx.strokePath()
+    }
+    // L'aiguille, au bout du quartier fait.
+    line(ctx, center, onCircle(center, 196, 45), width: 36, color: Palette.navyDark)
+    solid(ctx, circle(center, 42), Palette.navyDark)
+}
