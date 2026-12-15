@@ -11,7 +11,7 @@ use crate::capture::{Capture, Format, Kind, Timestamp};
 /// Au-delà de cette taille, un format est rangé dans `blobs/` plutôt qu'en base.
 pub const BLOB_THRESHOLD: usize = 256 * 1024;
 
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 
 const SCHEMA: &str = r#"
 CREATE TABLE items (
@@ -104,6 +104,16 @@ CREATE TRIGGER items_au AFTER UPDATE OF search_text, source_name, title ON items
 END;
 INSERT INTO items_fts(items_fts) VALUES ('rebuild');
 COMMIT;
+"#;
+
+/// v4 : aperçu des pages web (option « Aperçu des liens »), effacé avec l'élément.
+const MIGRATION_V4: &str = r#"
+CREATE TABLE IF NOT EXISTS link_previews (
+    item_id INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+    title   TEXT,
+    image   BLOB,
+    is_icon INTEGER NOT NULL DEFAULT 0
+);
 "#;
 
 #[derive(Debug)]
@@ -213,6 +223,15 @@ pub struct ItemSummary {
     pub title: Option<String>,
 }
 
+/// Aperçu d'une page web, gardé avec le lien copié.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LinkPreview {
+    pub title: Option<String>,
+    /// PNG réduit : l'image de la page, ou à défaut l'icône du site.
+    pub image: Option<Vec<u8>>,
+    pub is_icon: bool,
+}
+
 pub struct Store {
     conn: Connection,
     blobs: PathBuf,
@@ -241,6 +260,9 @@ impl Store {
         }
         if version < 3 {
             conn.execute_batch(MIGRATION_V3)?;
+        }
+        if version < 4 {
+            conn.execute_batch(MIGRATION_V4)?;
         }
         if version < SCHEMA_VERSION {
             conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
@@ -277,6 +299,40 @@ impl Store {
             )
             .optional()?
             .flatten())
+    }
+
+    /// Garde l'aperçu du lien `url`. Rend faux si l'élément n'existe plus : son
+    /// identifiant a pu être repris par une autre copie pendant le chargement.
+    pub fn set_link_preview(&self, item_id: i64, url: &str, p: &LinkPreview) -> Result<bool> {
+        let rows = self.conn.execute(
+            "INSERT OR REPLACE INTO link_previews (item_id, title, image, is_icon)
+             SELECT id, ?3, ?4, ?5 FROM items WHERE id = ?1 AND preview = ?2",
+            params![item_id, url, p.title, p.image, p.is_icon],
+        )?;
+        Ok(rows > 0)
+    }
+
+    /// L'aperçu d'un lien, s'il a déjà été chargé.
+    pub fn link_preview(&self, item_id: i64) -> Result<Option<LinkPreview>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT title, image, is_icon FROM link_previews WHERE item_id = ?1",
+                [item_id],
+                |r| {
+                    Ok(LinkPreview {
+                        title: r.get(0)?,
+                        image: r.get(1)?,
+                        is_icon: r.get(2)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// Option décochée : oublie tous les aperçus.
+    pub fn clear_link_previews(&self) -> Result<usize> {
+        Ok(self.conn.execute("DELETE FROM link_previews", [])?)
     }
 
     /// Recherche avec filtres (texte, type, app d'origine), les plus récents d'abord.
@@ -1065,6 +1121,31 @@ mod tests {
         t.store.set_title(id, Some("   ")).unwrap();
         assert_eq!(t.store.recent(1).unwrap()[0].title, None);
         assert!(t.store.search("serveur", 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn link_previews_live_and_die_with_their_item() {
+        let mut t = temp_store("link-previews");
+        let url = "https://exemple.fr/";
+        let id = t.store.insert(&text(url), 1).unwrap().id();
+        let preview = LinkPreview {
+            title: Some("Exemple".into()),
+            image: Some(vec![1, 2]),
+            is_icon: true,
+        };
+        assert_eq!(t.store.link_preview(id).unwrap(), None);
+        assert!(t.store.set_link_preview(id, url, &preview).unwrap());
+        assert_eq!(t.store.link_preview(id).unwrap(), Some(preview.clone()));
+        // L'identifiant désigne désormais autre chose, ou plus rien : rien n'est écrit.
+        assert!(!t.store.set_link_preview(id, "autre", &preview).unwrap());
+        t.store.delete_item(id).unwrap();
+        assert_eq!(t.store.link_preview(id).unwrap(), None);
+        assert!(!t.store.set_link_preview(id, url, &preview).unwrap());
+
+        let id = t.store.insert(&text(url), 2).unwrap().id();
+        t.store.set_link_preview(id, url, &preview).unwrap();
+        assert_eq!(t.store.clear_link_previews().unwrap(), 1);
+        assert_eq!(t.store.link_preview(id).unwrap(), None);
     }
 
     #[test]

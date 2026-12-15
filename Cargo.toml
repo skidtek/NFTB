@@ -30,6 +30,7 @@ objc2-foundation = "0.3.2"
 objc2-app-kit = "0.3.2"
 block2 = "0.6.2"
 objc2-event-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "objc2-app-kit", "EKCalendar", "EKCalendarItem", "EKEvent", "EKEventStore", "EKObject", "EKParticipant", "EKSource", "EKTypes"] }
+objc2-link-presentation = { version = "0.3.2", default-features = false, features = ["std", "block2", "LPLinkMetadata", "LPMetadataProvider"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 

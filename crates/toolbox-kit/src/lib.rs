@@ -29,6 +29,8 @@ pub mod main_menu;
 pub mod menu_bar;
 #[cfg(target_os = "macos")]
 pub mod quick_look;
+/// Pur Rust : testé partout.
+pub mod release_notes;
 #[cfg(target_os = "macos")]
 pub mod screen_overlay;
 #[cfg(target_os = "macos")]
@@ -45,3 +47,5 @@ pub mod system;
 pub mod toast;
 #[cfg(target_os = "macos")]
 pub mod toolbox;
+#[cfg(target_os = "macos")]
+pub mod whats_new;

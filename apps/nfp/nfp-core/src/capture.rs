@@ -97,7 +97,7 @@ pub struct Capture {
 }
 
 /// Longueur maximale de l'aperçu stocké.
-const PREVIEW_CHARS: usize = 500;
+pub(crate) const PREVIEW_CHARS: usize = 500;
 /// Longueur maximale du texte indexé pour la recherche.
 const SEARCH_CHARS: usize = 20_000;
 

@@ -1,6 +1,8 @@
 //! Réglages de NFP : onglets Général, Raccourcis, Tableaux et Confidentialité.
 
-use nfp_core::{APP_NAME, BarLayout, FULL_NAME, PINBOARD_COLORS, Pinboard, Retention};
+use nfp_core::{
+    APP_NAME, BarLayout, FULL_NAME, PINBOARD_COLORS, PanelBackground, Pinboard, Retention,
+};
 use objc2::Message;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject};
@@ -21,6 +23,7 @@ use toolbox_kit::login_item::LoginItem;
 use toolbox_kit::settings_window::{AppIdentity, SettingsWindow, Tab, scrolling_list};
 use toolbox_kit::shortcut_recorder::ShortcutRecorder;
 use toolbox_kit::sounds;
+use toolbox_kit::whats_new;
 
 use crate::app::{self, App, OPEN_SHORTCUT, PastePrefs};
 use crate::prefs::{self, MAX_ITEM_CHOICES, POLL_CHOICES};
@@ -46,6 +49,7 @@ pub struct SettingsState {
     pub shortcut: Option<Shortcut>,
     pub paste: PastePrefs,
     pub layout: BarLayout,
+    pub background: PanelBackground,
     pub login: LoginItem,
     pub sound: Option<String>,
     pub space_previews: bool,
@@ -55,6 +59,7 @@ pub struct SettingsState {
     pub max_item_mb: i64,
     pub poll_ms: i64,
     pub hide_from_sharing: bool,
+    pub link_previews: bool,
     /// Tableaux et nombre d'éléments de chacun.
     pub boards: Vec<(Pinboard, i64)>,
 }
@@ -126,6 +131,14 @@ define_class!(
             let index = sender.indexOfSelectedItem().max(0) as usize;
             if let Some(layout) = BarLayout::ALL.get(index).copied() {
                 app::with(|a| a.set_layout(layout));
+            }
+        }
+
+        #[unsafe(method(backgroundChanged:))]
+        fn background_changed(&self, sender: &NSPopUpButton) {
+            let index = sender.indexOfSelectedItem().max(0) as usize;
+            if let Some(background) = PanelBackground::ALL.get(index).copied() {
+                app::with(|a| a.set_panel_background(background));
             }
         }
 
@@ -251,6 +264,12 @@ define_class!(
         fn hide_sharing_changed(&self, sender: &NSButton) {
             let hidden = is_on(sender);
             app::with(|a| a.set_hide_from_sharing(hidden));
+        }
+
+        #[unsafe(method(linkPreviewsChanged:))]
+        fn link_previews_changed(&self, sender: &NSButton) {
+            let on = is_on(sender);
+            app::with(|a| a.set_link_previews(on));
         }
 
         #[unsafe(method(clearHistory:))]
@@ -629,6 +648,18 @@ fn general(
         .position(|l| *l == state.layout)
         .unwrap_or(0);
     let layout = popup(mtm, &layouts, layout_index, target, sel!(layoutChanged:));
+    let backgrounds = PanelBackground::ALL.map(|b| b.label().to_owned());
+    let background_index = PanelBackground::ALL
+        .iter()
+        .position(|b| *b == state.background)
+        .unwrap_or(0);
+    let background = popup(
+        mtm,
+        &backgrounds,
+        background_index,
+        target,
+        sel!(backgroundChanged:),
+    );
     let modes = ["Coller dans l'app active", "Copier seulement"].map(str::to_owned);
     let paste_mode = popup(
         mtm,
@@ -676,9 +707,14 @@ fn general(
                 column(mtm, &[&login, login_status]),
             ],
             [label(mtm, "Barres du bandeau :"), as_view(&layout)],
+            [label(mtm, "Fond du bandeau :"), as_view(&background)],
             [label(mtm, "Après le choix :"), as_view(&paste_mode)],
             [empty(mtm), as_view(&plain)],
             [label(mtm, "Son à chaque copie :"), as_view(&sound)],
+            [
+                label(mtm, "Nouveautés :"),
+                whats_new::control(mtm, crate::news::NOTES),
+            ],
             [
                 label(mtm, "Accessibilité :"),
                 column(mtm, &[accessibility_status, &open_ax]),
@@ -942,6 +978,18 @@ fn privacy(
         target,
         sel!(hideSharingChanged:),
     );
+    let links = checkbox(
+        mtm,
+        "Afficher le titre et l'image des pages web",
+        state.link_previews,
+        target,
+        sel!(linkPreviewsChanged:),
+    );
+    let links_note = note(
+        mtm,
+        "NFP charge alors les pages des liens affichés dans le bandeau : leurs sites voient une visite depuis ce Mac. Les adresses locales et celles qui semblent contenir un code secret ne sont pas chargées. Décocher efface les aperçus gardés.",
+        LIST_SIZE.width,
+    );
     let clear = button(mtm, "Vider l'historique…", target, sel!(clearHistory:));
     let clear_note = note(mtm, "Les tableaux et leurs éléments sont conservés.", 320.0);
 
@@ -959,6 +1007,10 @@ fn privacy(
             ],
             [label(mtm, "Taille maximale :"), as_view(&size)],
             [label(mtm, "Surveillance :"), as_view(&poll)],
+            [
+                label(mtm, "Aperçu des liens :"),
+                column(mtm, &[&links, &links_note]),
+            ],
             [label(mtm, "Partage d'écran :"), as_view(&hide)],
             [
                 label(mtm, "Historique :"),

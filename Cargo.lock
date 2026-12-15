@@ -293,7 +293,7 @@ dependencies = [
 
 [[package]]
 name = "nfp"
-version = "0.2.0"
+version = "0.4.0"
 dependencies = [
  "nfp-macos",
  "tracing",
@@ -312,10 +312,12 @@ dependencies = [
 name = "nfp-macos"
 version = "0.1.0"
 dependencies = [
+ "block2",
  "nfp-core",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
+ "objc2-link-presentation",
  "toolbox-kit",
  "tracing",
 ]
@@ -492,6 +494,17 @@ dependencies = [
  "bitflags",
  "objc2",
  "objc2-core-foundation",
+]
+
+[[package]]
+name = "objc2-link-presentation"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7e373111112c275f52dbe3e3e183d4f96afd2307912efa9c89e52ce0ddda07c4"
+dependencies = [
+ "block2",
+ "objc2",
+ "objc2-foundation",
 ]
 
 [[package]]

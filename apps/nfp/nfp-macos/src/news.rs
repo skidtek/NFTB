@@ -1,0 +1,29 @@
+//! Nouveautés de NFP, montrées après une mise à jour. Ajouter ici chaque fonction
+//! nouvelle, avec une capture de 960 × 480 pixels faite sur des données factices.
+
+use nfp_core::{APP_NAME, FULL_NAME};
+use toolbox_kit::settings_window::AppIdentity;
+use toolbox_kit::whats_new::{Feature, Notes};
+
+pub const NOTES: Notes = Notes {
+    identity: AppIdentity {
+        name: FULL_NAME,
+        initials: APP_NAME,
+    },
+    features: &[
+        Feature {
+            version: "0.3.0",
+            title: "L'aperçu des liens",
+            text: "Les liens copiés montrent le titre et l'image de leur page. NFP charge pour cela les pages des liens affichés, sauf celles qui semblent contenir un code secret. Pour s'en passer : Réglages → Confidentialité → Aperçu des liens.",
+            image: include_bytes!("../nouveautes/apercu-liens.jpg"),
+            image_label: "Bandeau d'historique : trois liens avec l'image et le titre de leur page",
+        },
+        Feature {
+            version: "0.3.0",
+            title: "Le fond du bandeau au choix",
+            text: "Verre dépoli, verre clair, ou transparent : les tuiles flottent alors directement sur votre écran. À choisir dans Réglages → Général → Fond du bandeau.",
+            image: include_bytes!("../nouveautes/fond-transparent.jpg"),
+            image_label: "Bandeau transparent : les tuiles flottent sur le fond d'écran",
+        },
+    ],
+};

@@ -5,7 +5,10 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
 use nfp_core::capture::{file_name, hex_rgb, link_domain};
-use nfp_core::{Bar, BarLayout, ItemSummary, Kind, PINBOARD_COLORS, Pinboard, Query};
+use nfp_core::{
+    Bar, BarLayout, ItemSummary, Kind, LinkPreview, PINBOARD_COLORS, PanelBackground, Pinboard,
+    Query,
+};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, NSObject, ProtocolObject, Sel};
 use objc2::{AllocAnyThread, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
@@ -35,6 +38,7 @@ use crate::menu::{ago, kind_symbol};
 /// Hauteur du bandeau et taille d'une carte, en points.
 const STRIP_HEIGHT: f64 = 362.0;
 const CARD: f64 = 216.0;
+const CARD_GAP: f64 = 14.0;
 const MARGIN: f64 = 16.0;
 
 /// Filtres de type proposés, dans l'ordre du contrôle segmenté.
@@ -66,8 +70,11 @@ const KIND_FILTERS: [(&str, Option<Kind>); 6] = [
 ];
 
 /// Ce qu'une carte affiche, préparé par l'app à partir de la base.
+#[derive(Clone)]
 pub struct CardData {
     pub summary: ItemSummary,
+    /// Titre et image de la page, pour un lien déjà chargé (option).
+    pub link: Option<LinkPreview>,
     /// PNG réduit, pour les images.
     pub thumbnail: Option<Vec<u8>>,
     /// Chemin du premier fichier, pour son icône.
@@ -519,6 +526,11 @@ fn flexible_space(mtm: MainThreadMarker) -> Retained<NSView> {
     spacer
 }
 
+/// Titre de la page d'un lien, si son aperçu est chargé.
+fn page_title(data: &CardData) -> Option<&str> {
+    data.link.as_ref()?.title.as_deref()
+}
+
 pub struct HistoryPanel {
     mtm: MainThreadMarker,
     panel: Retained<FloatingPanel>,
@@ -538,6 +550,8 @@ pub struct HistoryPanel {
     _scroll_observer: Observer,
     target: Retained<PanelTarget>,
     cards: RefCell<Vec<Retained<CardView>>>,
+    /// Ce que montrent les cartes des liens, pour les redessiner avec leur aperçu.
+    links: RefCell<HashMap<usize, CardData>>,
     selected: Cell<usize>,
     /// Identifiants d'app du menu « Toutes les apps », dans l'ordre.
     app_ids: RefCell<Vec<String>>,
@@ -563,6 +577,12 @@ pub struct HistoryPanel {
     layout_popup: Retained<NSPopUpButton>,
     layout: Cell<BarLayout>,
     editing: Cell<bool>,
+    // Fond : verre sous tout le bandeau, et plaque sous les barres (voir `apply_background`).
+    content: Retained<NSStackView>,
+    header: Retained<NSStackView>,
+    plate: Retained<NSBox>,
+    glass: Retained<NSGlassEffectView>,
+    background: Cell<PanelBackground>,
 }
 
 impl HistoryPanel {
@@ -623,7 +643,7 @@ impl HistoryPanel {
 
         let strip = NSStackView::new(mtm);
         strip.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
-        strip.setSpacing(14.0);
+        strip.setSpacing(CARD_GAP);
         strip.setEdgeInsets(NSEdgeInsets {
             top: 4.0,
             left: 4.0,
@@ -796,21 +816,37 @@ impl HistoryPanel {
         );
         edit_row.setHidden(true);
 
-        let content = vstack(mtm, &[&edit_row, &editor_row, &bars, &empty, &scroll], 12.0);
+        // Tout ce qui n'est pas une carte, sur une plaque que `apply_background` peint.
+        let header = vstack(mtm, &[&edit_row, &editor_row, &bars, &empty], 12.0);
+        header.setAlignment(NSLayoutAttribute::Width);
+        header.setDetachesHiddenViews(true);
+        header.setTranslatesAutoresizingMaskIntoConstraints(false);
+        let plate = NSBox::new(mtm);
+        plate.setBoxType(NSBoxType::Custom);
+        plate.setCornerRadius(20.0);
+        plate.setBorderColor(&NSColor::separatorColor());
+        plate.setContentViewMargins(NSSize::new(0.0, 0.0));
+        plate.addSubview(&header);
+        for (inner, outer) in [
+            (header.topAnchor(), plate.topAnchor()),
+            (header.bottomAnchor(), plate.bottomAnchor()),
+        ] {
+            inner.constraintEqualToAnchor(&outer).setActive(true);
+        }
+        for (inner, outer) in [
+            (header.leadingAnchor(), plate.leadingAnchor()),
+            (header.trailingAnchor(), plate.trailingAnchor()),
+        ] {
+            inner.constraintEqualToAnchor(&outer).setActive(true);
+        }
+        let content = vstack(mtm, &[&plate, &scroll], 12.0);
         content.setAlignment(NSLayoutAttribute::Width);
-        content.setEdgeInsets(NSEdgeInsets {
-            top: MARGIN,
-            left: MARGIN + 4.0,
-            bottom: MARGIN,
-            right: MARGIN + 4.0,
-        });
-        content.setDetachesHiddenViews(true);
-
+        plate
+            .widthAnchor()
+            .constraintEqualToAnchor(&scroll.widthAnchor())
+            .setActive(true);
         let glass = NSGlassEffectView::new(mtm);
-        glass.setStyle(NSGlassEffectViewStyle::Regular);
         glass.setCornerRadius(26.0);
-        glass.setContentView(Some(&content));
-        panel.setContentView(Some(&glass));
 
         Self {
             mtm,
@@ -831,6 +867,7 @@ impl HistoryPanel {
             _scroll_observer: scroll_observer,
             target,
             cards: RefCell::default(),
+            links: RefCell::default(),
             selected: Cell::new(0),
             app_ids: RefCell::default(),
             app_icons: RefCell::default(),
@@ -851,6 +888,11 @@ impl HistoryPanel {
             layout_popup,
             layout: Cell::new(BarLayout::default()),
             editing: Cell::new(false),
+            content,
+            header,
+            plate,
+            glass,
+            background: Cell::default(),
         }
     }
 
@@ -1181,6 +1223,75 @@ impl HistoryPanel {
         }
     }
 
+    /// Installe le fond du bandeau. Le verre dépoli suffit à détacher les barres ;
+    /// sinon elles reçoivent une plaque aussi opaque que les cartes, pour rester
+    /// lisibles sur n'importe quel écran.
+    pub fn apply_background(&self, background: PanelBackground) {
+        self.background.set(background);
+        let insets = |vertical: f64, horizontal: f64| NSEdgeInsets {
+            top: vertical,
+            left: horizontal,
+            bottom: vertical,
+            right: horizontal,
+        };
+        // Marges du bandeau et de la plaque : leur somme verticale reste à MARGIN,
+        // donc la hauteur ne change pas d'un fond à l'autre.
+        let (outer, inner) = match background {
+            PanelBackground::Frosted => (insets(MARGIN, MARGIN + 4.0), insets(0.0, 0.0)),
+            PanelBackground::Clear => (insets(8.0, MARGIN), insets(8.0, 12.0)),
+            PanelBackground::None => (insets(6.0, 0.0), insets(10.0, MARGIN)),
+        };
+        self.content.setEdgeInsets(outer);
+        self.header.setEdgeInsets(inner);
+        if background == PanelBackground::Frosted {
+            self.plate.setFillColor(&NSColor::clearColor());
+            self.plate.setBorderWidth(0.0);
+        } else {
+            self.plate.setFillColor(&self.card_fill());
+            self.plate.setBorderWidth(1.0);
+        }
+
+        // Une vue n'a qu'un parent : retirer le contenu du verre avant de le replacer.
+        let floating = background == PanelBackground::None;
+        self.glass.setContentView(None);
+        if floating {
+            self.panel.setContentView(Some(&self.content));
+        } else {
+            self.panel.setContentView(Some(&self.glass));
+            self.glass
+                .setStyle(if background == PanelBackground::Clear {
+                    NSGlassEffectViewStyle::Clear
+                } else {
+                    NSGlassEffectViewStyle::Regular
+                });
+            self.glass.setContentView(Some(&self.content));
+        }
+        // L'ombre d'une fenêtre sans fond suit ses cartes et resterait en place
+        // pendant le défilement.
+        self.panel.setHasShadow(!floating);
+        for (index, card) in self.cards.borrow().iter().enumerate() {
+            card.setFillColor(&self.card_fill());
+            self.set_border(card, index == self.selected.get());
+        }
+    }
+
+    fn card_fill(&self) -> Retained<NSColor> {
+        toolbox_kit::color::translucent_window_background(self.background.get().card_opacity())
+    }
+
+    /// Contour d'une carte : accentué si choisie ; sans fond, un filet la détache de l'écran.
+    fn set_border(&self, card: &CardView, selected: bool) {
+        if selected {
+            card.setBorderWidth(3.0);
+            card.setBorderColor(&toolbox_kit::accent::color());
+        } else if self.background.get() == PanelBackground::None {
+            card.setBorderWidth(1.0);
+            card.setBorderColor(&NSColor::separatorColor());
+        } else {
+            card.setBorderWidth(0.0);
+        }
+    }
+
     /// Place les deux barres selon `layout`.
     pub fn apply_layout(&self, layout: BarLayout) {
         self.tabs_box.removeFromSuperview();
@@ -1349,6 +1460,7 @@ impl HistoryPanel {
         for old in self.cards.borrow_mut().drain(..) {
             old.removeFromSuperview();
         }
+        self.links.borrow_mut().clear();
         self.append_cards(cards, now);
 
         let plural = if total > 1 { "s" } else { "" };
@@ -1380,10 +1492,44 @@ impl HistoryPanel {
         let mut built = Vec::with_capacity(cards.len());
         for (offset, data) in cards.iter().enumerate() {
             let card = self.card(start + offset, data, now);
+            if data.summary.kind == Kind::Link {
+                self.links.borrow_mut().insert(start + offset, data.clone());
+            }
             self.strip.addArrangedSubview(&card);
             built.push(card);
         }
         self.cards.borrow_mut().extend(built);
+    }
+
+    /// Rangs des cartes visibles, même en partie.
+    pub fn visible_cards(&self) -> std::ops::Range<usize> {
+        let visible = self.clip.bounds();
+        let step = CARD + CARD_GAP;
+        let first = (visible.origin.x / step).floor().max(0.0) as usize;
+        let last = ((visible.origin.x + visible.size.width) / step)
+            .ceil()
+            .max(0.0) as usize;
+        let count = self.cards.borrow().len();
+        first.min(count)..last.min(count)
+    }
+
+    /// L'aperçu d'un lien est arrivé : remplace sa carte sur place.
+    pub fn set_link_preview(&self, index: usize, link: LinkPreview) {
+        let Some(data) = self.links.borrow_mut().get_mut(&index).map(|data| {
+            data.link = Some(link);
+            data.clone()
+        }) else {
+            return;
+        };
+        let card = self.card(index, &data, app::now());
+        let Some(slot) = self.cards.borrow().get(index).cloned() else {
+            return;
+        };
+        self.strip
+            .insertArrangedSubview_atIndex(&card, index as isize);
+        slot.removeFromSuperview();
+        self.cards.borrow_mut()[index] = card;
+        self.set_highlight(index, index == self.selected.get());
     }
 
     /// Vrai quand le défilement approche de la dernière carte chargée.
@@ -1427,8 +1573,7 @@ impl HistoryPanel {
 
     fn set_highlight(&self, index: usize, on: bool) {
         if let Some(card) = self.cards.borrow().get(index) {
-            card.setBorderWidth(if on { 3.0 } else { 0.0 });
-            card.setBorderColor(&toolbox_kit::accent::color());
+            self.set_border(card, on);
         }
     }
 
@@ -1482,6 +1627,12 @@ impl HistoryPanel {
         let body = self.body(data, inner);
         fixed_size(&body, inner, 138.0);
 
+        // Avec le titre de la page, le domaine passe en bas : on voit toujours où
+        // mène le lien.
+        let kind_label = match page_title(data) {
+            Some(_) => link_domain(&item.preview).unwrap_or(item.kind.label()),
+            None => item.kind.label(),
+        };
         let kind_icon = NSImageView::new(mtm);
         if let Some(image) = symbol(kind_symbol(item.kind), item.kind.label()) {
             kind_icon.setImage(Some(&image));
@@ -1497,7 +1648,7 @@ impl HistoryPanel {
             mtm,
             &[
                 &kind_icon,
-                &label(mtm, item.kind.label(), 11.0, false, true),
+                &label(mtm, kind_label, 11.0, false, true),
                 &flexible_space(mtm),
                 &label(mtm, &shortcut, 11.0, true, true),
             ],
@@ -1514,9 +1665,9 @@ impl HistoryPanel {
         let card = CardView::new(mtm, index);
         card.setBoxType(NSBoxType::Custom);
         card.setCornerRadius(16.0);
-        card.setBorderWidth(0.0);
+        self.set_border(&card, false);
         // Couleur adaptative : suit le passage du mode sombre au mode clair.
-        card.setFillColor(&toolbox_kit::color::translucent_window_background(0.72));
+        card.setFillColor(&self.card_fill());
         card.setContentViewMargins(NSSize::new(0.0, 0.0));
         fixed_size(&card, CARD, CARD);
         if let Some(content) = card.contentView() {
@@ -1537,8 +1688,9 @@ impl HistoryPanel {
             .title
             .as_deref()
             .map_or(String::new(), |t| format!("{t}, "));
+        let page = page_title(data).map_or(String::new(), |t| format!("{t}, "));
         card.setAccessibilityLabel(Some(&ns(&format!(
-            "{named}{}, {source}, {start}",
+            "{named}{}, {source}, {page}{start}",
             item.kind.label()
         ))));
         card.setIdentifier(Some(&ns(&index.to_string())));
@@ -1565,7 +1717,12 @@ impl HistoryPanel {
             let field = NSTextField::wrappingLabelWithString(&ns(text), mtm);
             field.setFont(Some(&NSFont::systemFontOfSize(size)));
             field.setMaximumNumberOfLines(lines);
-            field.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+            // `ByTruncatingTail` couperait dès la première ligne : passer à la ligne,
+            // et ne mettre « … » qu'à la dernière.
+            field.setLineBreakMode(NSLineBreakMode::ByWordWrapping);
+            if let Some(cell) = field.cell() {
+                cell.setTruncatesLastVisibleLine(true);
+            }
             field.setPreferredMaxLayoutWidth(width);
             field
         };
@@ -1610,6 +1767,32 @@ impl HistoryPanel {
                     unsafe { NSFontWeightMedium },
                 )));
                 Retained::into_super(vstack(mtm, &[&swatch, &code_label], 10.0))
+            }
+            Kind::Link if page_title(data).is_some() => {
+                let title = page_title(data).unwrap_or_default();
+                let link = data.link.as_ref();
+                let image = link.and_then(|l| l.image.as_deref()).and_then(|png| {
+                    NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(png))
+                });
+                let has_picture = image.is_some() && link.is_some_and(|l| !l.is_icon);
+                let image_view = NSImageView::new(mtm);
+                image_view.setImageScaling(NSImageScaling::ScaleProportionallyUpOrDown);
+                image_view.setImage(image.or_else(|| symbol("globe", "Page web")).as_deref());
+                let heading = wrapping(title, 12.0, if has_picture { 2 } else { 3 });
+                // SAFETY: constante de graisse fournie par AppKit.
+                heading.setFont(Some(&NSFont::systemFontOfSize_weight(12.0, unsafe {
+                    NSFontWeightSemibold
+                })));
+                if has_picture {
+                    let size = crate::thumbnail::LINK_IMAGE;
+                    fixed_size(&image_view, size.width, size.height);
+                    Retained::into_super(vstack(mtm, &[&image_view, &heading], 7.0))
+                } else {
+                    fixed_size(&image_view, 32.0, 32.0);
+                    let url = wrapping(&item.preview, 11.0, 2);
+                    url.setTextColor(Some(&NSColor::linkColor()));
+                    Retained::into_super(vstack(mtm, &[&image_view, &heading, &url], 7.0))
+                }
             }
             Kind::Link => {
                 let domain = link_domain(&item.preview).unwrap_or("Lien");

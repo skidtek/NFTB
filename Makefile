@@ -36,8 +36,10 @@ install: place
 run: bundle stop
 	open "target/release/$(NAME).app"
 
-# Toutes les apps : format, lints, tests des crates en Rust pur (*-core).
+# Toutes les apps : page « Nouveautés » de chaque fonction nouvelle, format, lints,
+# tests des crates en Rust pur (*-core).
 check:
+	./scripts/check-news.sh
 	cargo fmt --all
 	cargo clippy --all-targets -- -D warnings
 	cargo test $(addprefix -p ,$(CORE_CRATES)) -p toolbox-kit

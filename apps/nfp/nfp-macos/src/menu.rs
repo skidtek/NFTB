@@ -114,6 +114,12 @@ pub fn fill(
     clear.setEnabled(count.is_some_and(|n| n > 0));
     menu.addItem(&clear);
     menu.addItem(&separator(mtm));
+    menu.addItem(&menu_item(
+        mtm,
+        &format!("Nouveautés de {APP_NAME}…"),
+        Some(sel!(openWhatsNew:)),
+        "",
+    ));
     menu.addItem(&menu_item(mtm, "Réglages…", Some(sel!(openSettings:)), ","));
     menu.addItem(&menu_item(
         mtm,

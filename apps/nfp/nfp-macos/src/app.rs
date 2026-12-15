@@ -2,14 +2,15 @@
 
 use std::borrow::Cow;
 use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Instant;
 
 use nfp_core::capture::{file_url_to_path, uti};
 use nfp_core::{
-    BUNDLE_ID, BarLayout, Inserted, ItemSummary, Kind, PINBOARD_COLORS, PauseFor, Policy,
-    Retention, Store,
+    BUNDLE_ID, BarLayout, Inserted, ItemSummary, Kind, LinkPreview, PINBOARD_COLORS,
+    PanelBackground, PauseFor, Policy, Retention, Store,
 };
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
@@ -27,12 +28,14 @@ use toolbox_kit::sounds;
 use toolbox_kit::system::{self, Observer, Timer};
 use toolbox_kit::toast::Toast;
 use toolbox_kit::toolbox;
+use toolbox_kit::whats_new;
 
 use crate::drag::CardView;
 use crate::history_panel::{CardData, HistoryPanel, PanelAction};
+use crate::link_preview::Loader;
 use crate::pasteboard::{self, Poll, Watcher};
 use crate::settings::{self, SettingsState, SettingsTarget, SettingsUi};
-use crate::{menu, prefs, preview, thumbnail};
+use crate::{menu, news, prefs, preview, thumbnail};
 
 const SYMBOL: &str = "list.clipboard";
 const LABEL: &str = "NFP — Never Forget a Paste";
@@ -114,7 +117,7 @@ pub fn with(f: impl FnOnce(&App)) {
     }
 }
 
-fn now() -> i64 {
+pub fn now() -> i64 {
     NSDate::now().timeIntervalSince1970() as i64
 }
 
@@ -140,6 +143,9 @@ pub struct App {
     history: HistoryPanel,
     /// Identifiants des cartes affichées, dans l'ordre.
     shown_ids: RefCell<Vec<i64>>,
+    /// Liens des cartes chargées dont la page reste à lire : (élément, adresse).
+    link_pages: RefCell<HashMap<i64, String>>,
+    link_loader: Loader,
     /// Toutes les cartes de la recherche courante sont chargées.
     exhausted: std::cell::Cell<bool>,
     /// Ce que l'éditeur de tableau est en train de faire.
@@ -166,6 +172,8 @@ impl App {
     pub fn install(mtm: MainThreadMarker, menu: Retained<NSMenu>) {
         let icon = MenuBarIcon::new(mtm, SYMBOL, LABEL);
         icon.set_menu(&menu);
+        // Avant que la base soit créée : NFP a-t-il déjà servi sur ce Mac ?
+        let existing_user = data_dir().join("nfp.sqlite").exists();
         let store = match Store::open(&data_dir()) {
             Ok(store) => Some(store),
             Err(error) => {
@@ -184,6 +192,8 @@ impl App {
             poll_timer: RefCell::default(),
             history: HistoryPanel::new(mtm, preview::clean),
             shown_ids: RefCell::default(),
+            link_pages: RefCell::default(),
+            link_loader: Loader::default(),
             exhausted: std::cell::Cell::new(false),
             editing: std::cell::Cell::new(Editing::None),
             shortcut: GlobalShortcut::new(
@@ -212,6 +222,7 @@ impl App {
         // Celle imposée par OFA à toutes les apps, sinon le choix de NFP.
         appearance::apply(mtm, appearance::effective());
         app.history.apply_layout(load_layout());
+        app.history.apply_background(prefs::panel_background());
         app.history.set_preview_source(&app.preview_source);
         app.history
             .set_hidden_from_screen_sharing(prefs::hide_from_sharing());
@@ -226,6 +237,7 @@ impl App {
         app.apply_pause(pause);
         app.purge();
         app.tick();
+        whats_new::show_after_update(mtm, news::NOTES, existing_user);
         // Développement : ouvre le bandeau au lancement (mesure du temps d'ouverture).
         if std::env::var_os("NFP_OPEN_ON_LAUNCH").is_some() {
             // Ouverture à froid, fermeture, puis ouverture à chaud. Les minuteurs
@@ -338,6 +350,7 @@ impl App {
             shortcut: self.shortcut(),
             paste: self.paste_prefs(),
             layout: self.history.layout(),
+            background: prefs::panel_background(),
             login: login_item::status(),
             sound: prefs::sound_on_copy(),
             space_previews: prefs::space_previews(),
@@ -346,6 +359,7 @@ impl App {
             max_item_mb: prefs::max_item_mb(),
             poll_ms: prefs::poll_interval_ms(),
             hide_from_sharing: prefs::hide_from_sharing(),
+            link_previews: prefs::link_previews(),
             boards,
         }
     }
@@ -385,6 +399,12 @@ impl App {
         self.history.apply_layout(layout);
         save_layout(layout);
         tracing::info!(disposition = layout.code(), "disposition des barres");
+    }
+
+    pub fn set_panel_background(&self, background: PanelBackground) {
+        prefs::set_panel_background(background);
+        self.history.apply_background(background);
+        tracing::info!(fond = background.code(), "fond du bandeau");
     }
 
     pub fn set_sound_on_copy(&self, sound: Option<&str>) {
@@ -523,6 +543,17 @@ impl App {
         );
         drop(policy);
         self.refresh_settings_lists();
+    }
+
+    /// Aperçu des liens. Décoché : plus aucun accès réseau, et rien n'est gardé.
+    pub fn set_link_previews(&self, on: bool) {
+        prefs::set_link_previews(on);
+        if !on {
+            self.link_loader.cancel_all();
+            self.link_pages.borrow_mut().clear();
+            self.with_store(Store::clear_link_previews);
+        }
+        tracing::info!(actif = on, "aperçu des liens");
     }
 
     pub fn set_hide_from_sharing(&self, hidden: bool) {
@@ -765,6 +796,7 @@ impl App {
         self.reload_boards(None);
         self.refresh_history();
         self.history.present();
+        self.load_visible_links();
         tracing::debug!(barres = %self.history.bar_frames(), disposition = self.history_layout_code(), "mise en page");
         tracing::info!(
             ms = start.elapsed().as_secs_f64() * 1000.0,
@@ -789,7 +821,10 @@ impl App {
             .collect();
         let total = store.count().unwrap_or(0);
         *self.shown_ids.borrow_mut() = cards.iter().map(|c| c.summary.id).collect();
+        self.link_pages.borrow_mut().clear();
+        self.note_links(&cards);
         self.history.set_cards(&cards, total, now());
+        self.load_visible_links();
         tracing::debug!(
             ms = start.elapsed().as_secs_f64() * 1000.0,
             cartes = cards.len(),
@@ -820,8 +855,81 @@ impl App {
         self.shown_ids
             .borrow_mut()
             .extend(cards.iter().map(|c| c.summary.id));
+        self.note_links(&cards);
         self.history.append_cards(&cards, now());
         tracing::debug!(chargées = self.shown_ids.borrow().len(), "cartes suivantes");
+    }
+
+    // --- Aperçu des liens ---------------------------------------------------------
+
+    /// Retient les liens qui n'ont pas encore d'aperçu et peuvent être chargés.
+    fn note_links(&self, cards: &[CardData]) {
+        if !prefs::link_previews() {
+            return;
+        }
+        self.link_pages.borrow_mut().extend(
+            cards
+                .iter()
+                .filter(|c| c.summary.kind == Kind::Link && c.link.is_none())
+                .filter(|c| nfp_core::link::previewable(&c.summary.preview))
+                .map(|c| (c.summary.id, c.summary.preview.clone())),
+        );
+    }
+
+    /// Charge les pages des liens visibles, et d'eux seuls : rien ne part sur le
+    /// réseau pour une copie qu'on ne regarde pas.
+    fn load_visible_links(&self) {
+        if !self.history.is_visible() || self.link_pages.borrow().is_empty() {
+            return;
+        }
+        let ids = self.shown_ids.borrow();
+        let pages = self.link_pages.borrow();
+        for id in self.history.visible_cards().filter_map(|i| ids.get(i)) {
+            if !self.link_loader.has_room() {
+                return;
+            }
+            if let Some(url) = pages.get(id)
+                && self.link_loader.should_load(url)
+            {
+                self.link_loader.load(*id, url);
+            }
+        }
+    }
+
+    /// Des pages sont arrivées : garde leur aperçu et redessine leurs cartes.
+    pub fn link_pages_loaded(&self) {
+        for loaded in self.link_loader.take_loaded() {
+            // Jamais l'adresse ni le titre dans les logs.
+            tracing::info!(
+                id = loaded.id,
+                reçu = loaded.page.is_some(),
+                "aperçu de lien"
+            );
+            let Some(page) = loaded.page else { continue };
+            let image = page.image.as_deref().and_then(|data| {
+                if page.is_icon {
+                    thumbnail::site_icon(data)
+                } else {
+                    thumbnail::page_image(data)
+                }
+            });
+            let link = LinkPreview {
+                title: page.title,
+                is_icon: page.is_icon,
+                image,
+            };
+            let saved = self.with_store(|s| s.set_link_preview(loaded.id, &loaded.url, &link));
+            self.link_pages.borrow_mut().remove(&loaded.id);
+            if saved != Some(true) {
+                continue;
+            }
+            let index = self.shown_ids.borrow().iter().position(|i| *i == loaded.id);
+            if let Some(index) = index {
+                self.history.set_link_preview(index, link);
+            }
+        }
+        // Une place s'est libérée.
+        self.load_visible_links();
     }
 
     pub fn panel_action(&self, action: PanelAction) {
@@ -832,6 +940,7 @@ impl App {
                 if self.history.is_visible() && self.history.scrolled_near_end() {
                     self.load_more();
                 }
+                self.load_visible_links();
             }
             PanelAction::Validate { plain } => self.validate(self.history.selected(), plain),
             PanelAction::ValidateIndex(index) => self.validate(index, false),
@@ -1221,6 +1330,7 @@ fn color_index(hex: &str) -> usize {
 fn card_data(store: &Store, summary: ItemSummary) -> CardData {
     let mut thumbnail = None;
     let mut file_path = None;
+    let mut link = None;
     match summary.kind {
         Kind::Image => {
             thumbnail = store.thumbnail(summary.id).ok().flatten();
@@ -1231,6 +1341,9 @@ fn card_data(store: &Store, summary: ItemSummary) -> CardData {
                 let _ = store.set_thumbnail(summary.id, &png);
                 thumbnail = Some(png);
             }
+        }
+        Kind::Link if prefs::link_previews() => {
+            link = store.link_preview(summary.id).ok().flatten();
         }
         Kind::File => {
             file_path = store.formats(summary.id).ok().and_then(|formats| {
@@ -1243,6 +1356,7 @@ fn card_data(store: &Store, summary: ItemSummary) -> CardData {
         _ => {}
     }
     CardData {
+        link,
         summary,
         thumbnail,
         file_path,

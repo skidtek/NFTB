@@ -1,18 +1,23 @@
 //! Logique métier de NFP, en Rust pur : aucun framework Apple, compile sur Linux.
 
+pub mod background;
 pub mod capture;
 pub mod command;
 pub mod layout;
+pub mod link;
 pub mod policy;
 pub mod retention;
 pub mod store;
 
+pub use background::PanelBackground;
 pub use capture::{Capture, Format, Kind, SourceApp, Timestamp};
 pub use command::Command;
 pub use layout::{Bar, BarLayout, Zone};
 pub use policy::{Policy, Skip};
 pub use retention::{PauseFor, Retention};
-pub use store::{Inserted, ItemSummary, PINBOARD_COLORS, Pinboard, Query, Store, StoreError};
+pub use store::{
+    Inserted, ItemSummary, LinkPreview, PINBOARD_COLORS, Pinboard, Query, Store, StoreError,
+};
 
 /// Nom affiché de l'app.
 pub const APP_NAME: &str = "NFP";

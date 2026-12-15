@@ -64,8 +64,9 @@ Le panneau d'historique est le cœur de l'app : il apparaît au raccourci, se pi
 
 - Fenêtre `NSPanel` flottante et **non activante** : l'app dans laquelle on travaille reste au premier plan, ce qui permet d'y coller ensuite.
 - Fond en matériau système (Liquid Glass sur macOS 26, sinon `NSVisualEffectView`), coins arrondis, ombre système.
+- **Fond au choix** dans les Réglages (« Fond du bandeau ») : verre dépoli (par défaut), verre clair, ou transparent. Sans verre dépoli, les cartes sont plus opaques et les barres reposent sur une plaque, pour rester lisibles. En transparent, cartes et barres flottent sur l'écran, cernées d'un filet ; un clic entre les cartes ferme le bandeau.
 - **Disposition au choix** dans les Réglages : bandeau de cartes en bas de l'écran actif (par défaut), ou liste verticale près du curseur.
-- **Carte d'un élément :** icône et nom de l'app d'origine, type, « il y a 3 min » ; aperçu du contenu (texte tronqué, miniature d'image, favicon et domaine d'un lien, pastille et code d'une couleur, icône et nom d'un fichier).
+- **Carte d'un élément :** icône et nom de l'app d'origine, type, « il y a 3 min » ; aperçu du contenu (texte tronqué, miniature d'image, domaine et adresse d'un lien (titre et image de la page, sauf option décochée), pastille et code d'une couleur, icône et nom d'un fichier).
 - **Tableaux** en onglets en haut du panneau : Historique, puis chaque tableau avec sa couleur.
 
 **Clavier**
@@ -108,7 +109,7 @@ macOS ne prévient pas quand le presse-papiers change : NFP compare `NSPasteboar
 | Texte riche | `public.rtf`, `public.html` | Texte mis en forme |
 | Image | `public.png`, `public.tiff` | Miniature |
 | Fichier | `public.file-url` | Icône et nom |
-| Lien | `public.url` ou texte qui est une URL | Domaine et favicon locale si disponible |
+| Lien | `public.url` ou texte qui est une URL | Domaine et adresse ; titre et image de la page, sauf option décochée |
 | Couleur | `com.apple.cocoa.pasteboard.color` ou texte `#RRGGBB` | Pastille et code |
 
 **Ce qui n'est jamais enregistré**
@@ -150,14 +151,25 @@ Tout est stocké localement dans une base SQLite, et rien ne quitte le Mac.
 | `pollIntervalMs` | 100 à 1 000 | 150 |
 | `maxItemSizeMB` | 1 à 200 | 20 |
 | `excludedApps` | liste d'identifiants d'app | voir Capture |
+| `panelBackground` | verre dépoli, verre clair, transparent (`frosted`, `clear`, `none`) | verre dépoli |
 | `hideFromScreenSharing` | booléen | vrai |
+| `linkPreviews` | charger le titre et l'image des pages web (seul accès réseau) | vrai |
 | `soundOnCopy` | son système ou aucun | aucun |
+| `whatsNewAfterUpdate` | montrer la fenêtre « Nouveautés » après une mise à jour | vrai |
 | `spaceOpensQuickLook` | Espace ouvre l'aperçu quand la recherche est vide (⌘Y marche toujours) | vrai |
+
+**Nouveautés**
+
+- Au premier lancement d'une version qui apporte des fonctions, une petite fenêtre les présente : une page par fonction, avec une capture d'écran. Elle ne prend pas le clavier à l'app active et n'apparaît pas à la première installation.
+- Elle se rouvre par le menu (« Nouveautés de NFP… ») et par Réglages → Général, où l'on peut aussi la désactiver.
 
 **Confidentialité**
 
 - Masquer NFP des partages et enregistrements d'écran : `sharingType = .none` sur ses fenêtres.
-- Aucun accès réseau, aucune télémétrie ; les logs ne contiennent jamais le contenu copié.
+- Aucune télémétrie, aucun accès réseau sauf l'aperçu des liens, coché par défaut et décochable ; les logs ne contiennent jamais le contenu copié.
+- **Aperçu des liens** (Réglages → Confidentialité) : NFP lit la page par LinkPresentation, comme Messages, et garde son titre et une image réduite (à défaut, l'icône du site) dans la base locale, avec le lien : ils sont effacés en même temps que lui, et tous quand on décoche l'option.
+  - Seuls les liens **visibles** dans le bandeau ouvert sont chargés, jamais au moment de la copie ; trois à la fois, une seule fois par lien (nouvel essai 30 min après un échec).
+  - Jamais chargés (`nfp-core::link::previewable`) : adresses autres que `https`, adresses IP, réseau local, identifiants dans l'adresse, et tout ce qui ressemble à un code secret ou à un lien à usage unique (jeton, réinitialisation, invitation, désinscription…). Ce tri est prudent mais ne peut pas être parfait ; les Réglages le disent.
 - « Vider l'historique… » demande confirmation et efface aussi les fichiers de `blobs/`.
 
 ## Coller dans l'app active

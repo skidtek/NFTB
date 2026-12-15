@@ -78,6 +78,11 @@ define_class!(
             app::with(App::open_settings);
         }
 
+        #[unsafe(method(openWhatsNew:))]
+        fn open_whats_new(&self, _sender: Option<&AnyObject>) {
+            toolbox_kit::whats_new::show(self.mtm(), crate::news::NOTES);
+        }
+
         #[unsafe(method(openHistory:))]
         fn open_history(&self, _sender: Option<&AnyObject>) {
             app::with(App::open_history);

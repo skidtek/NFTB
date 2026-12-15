@@ -1,7 +1,7 @@
 //! Réglages de NFP mémorisés dans NSUserDefaults (spec : tableau « Réglages »).
 
 use nfp_core::policy::{DEFAULT_EXCLUDED_APPS, DEFAULT_MAX_ITEM_MB};
-use nfp_core::{Policy, Retention};
+use nfp_core::{PanelBackground, Policy, Retention};
 use objc2::rc::Retained;
 use objc2_foundation::{NSArray, NSString, NSUserDefaults};
 
@@ -75,6 +75,8 @@ const MAX_ITEM_MB: &str = "maxItemSizeMB";
 const POLL_INTERVAL_MS: &str = "pollIntervalMs";
 const HIDE_FROM_SHARING: &str = "hideFromScreenSharing";
 const SOUND_ON_COPY: &str = "soundOnCopy";
+const PANEL_BACKGROUND: &str = "panelBackground";
+const LINK_PREVIEWS: &str = "linkPreviews";
 const SPACE_PREVIEWS: &str = "spaceOpensQuickLook";
 /// Fin de la pause en cours (secondes depuis 1970), 0 : jusqu'à reprise.
 const PAUSED_UNTIL: &str = "pausedUntil";
@@ -135,6 +137,27 @@ pub fn hide_from_sharing() -> bool {
 
 pub fn set_hide_from_sharing(hidden: bool) {
     set_bool(HIDE_FROM_SHARING, hidden);
+}
+
+/// Fond du bandeau, derrière les cartes.
+pub fn panel_background() -> PanelBackground {
+    string(PANEL_BACKGROUND)
+        .and_then(|code| PanelBackground::from_code(&code))
+        .unwrap_or_default()
+}
+
+pub fn set_panel_background(background: PanelBackground) {
+    set_string(PANEL_BACKGROUND, background.code());
+}
+
+/// Aperçu des liens : charge les pages web des liens affichés (seul accès réseau),
+/// sauf si l'utilisateur l'a décoché.
+pub fn link_previews() -> bool {
+    bool_or(LINK_PREVIEWS, true)
+}
+
+pub fn set_link_previews(on: bool) {
+    set_bool(LINK_PREVIEWS, on);
 }
 
 /// Son joué à chaque copie enregistrée ; `None` : aucun (défaut).

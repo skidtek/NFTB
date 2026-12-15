@@ -6,7 +6,7 @@ La boîte à outils de SKStudio : des petites apps macOS natives, écrites en Ru
 | --- | --- | --- |
 | [OFA — One For All](apps/ofa) | Le lanceur : retrouve, pilote et met à jour les outils de la boîte. | 0.3.1 |
 | [NFM — Never Forget Meeting](apps/nfm) | Alerte plein écran avant chaque réunion de votre agenda, avec « Rejoindre » en un clic. | 0.2.0 |
-| [NFP — Never Forget a Paste](apps/nfp) | Historique du presse-papiers : retrouver au clavier et recoller tout ce qui a été copié. | 0.2.0 |
+| [NFP — Never Forget a Paste](apps/nfp) | Historique du presse-papiers : retrouver au clavier et recoller tout ce qui a été copié. | 0.4.0 |
 | [NFF — Never Forget a Frame](apps/nff) | Captures d'écran, annotation, pipette à couleurs et règle à pixels. | 0.3.1 |
 | [NCB — Never a Crowded Bar](apps/ncb) | Une barre des menus jamais encombrée : les icônes utiles visibles, les autres rangées. | 0.1.2 |
 
@@ -53,7 +53,7 @@ D'autres outils arrivent : ils seront ajoutés ici au fil de leur publication.
 ## Principes
 
 - **Natives :** interface 100 % AppKit (via [`objc2`](https://github.com/madsmtm/objc2)), pas de web view.
-- **Privées :** aucun compte, aucun serveur, aucune télémétrie, aucun accès réseau (sauf OFA, sur option désactivée par défaut : la liste des versions publiées sur GitHub).
+- **Privées :** aucun compte, aucun serveur, aucune télémétrie, aucun accès réseau (sauf : OFA lit la liste des versions publiées sur GitHub, option désactivée par défaut ; NFP charge l'aperçu des liens copiés, option activée par défaut et décochable).
 - **Légères :** une icône dans la barre des menus, pas d'icône dans le Dock.
 - **Personnalisables :** chaque comportement visible a un défaut sobre et un réglage.
 
