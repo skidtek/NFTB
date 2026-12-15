@@ -47,6 +47,8 @@ pub struct SettingsState {
     pub show_undiscovered: bool,
     /// Le catalogue et l'état de chaque outil, avec son choix d'icône.
     pub entries: Vec<(Entry, bool)>,
+    /// Outils absents du dépôt source : pas de ligne au catalogue.
+    pub absent: Vec<&'static str>,
     pub registrations: Vec<Registration>,
     /// Refus récents à afficher sous un raccourci, par identifiant.
     pub messages: HashMap<String, String>,
@@ -663,6 +665,7 @@ fn catalog(
         .entries
         .iter()
         .enumerate()
+        .filter(|(_, (entry, _))| !state.absent.contains(&entry.tool.bundle_id))
         .map(|(index, (entry, _))| {
             let id = index.to_string();
             let name = NSTextField::labelWithString(

@@ -781,9 +781,17 @@ impl App {
         self.refresh_title();
     }
 
+    /// L'état des outils qu'OFA peut proposer (voir `update::absent`).
+    fn listed(&self) -> Vec<Entry> {
+        let absent = ofa_core::update::absent(&self.cards.borrow());
+        let mut entries = tools::snapshot();
+        entries.retain(|e| e.state.is_installed() || !absent.contains(&e.tool.bundle_id));
+        entries
+    }
+
     /// Juste avant l'affichage du menu.
     pub fn fill_menu(&self) {
-        let entries = tools::snapshot();
+        let entries = self.listed();
         menu::fill(
             self.mtm,
             &self.menu,
@@ -814,7 +822,7 @@ impl App {
 
     /// Menu ouvert : si un outil a démarré ou quitté, le menu est refait sur place.
     fn refresh_open_menu(&self) {
-        let entries = tools::snapshot();
+        let entries = self.listed();
         if *self.shown.borrow() != entries {
             tracing::info!("état des outils changé : menu mis à jour");
             menu::fill(
@@ -876,6 +884,7 @@ impl App {
                     (e, visible)
                 })
                 .collect(),
+            absent: ofa_core::update::absent(&self.cards.borrow()),
             registrations: toolbox::registrations(),
             messages: self.shortcut_messages.borrow().clone(),
             source_folder: crate::source::folder().display().to_string(),

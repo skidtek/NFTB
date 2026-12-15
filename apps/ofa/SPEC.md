@@ -88,7 +88,7 @@ En plus du menu, OFA s'ouvre dans une fenêtre qui montre **tous les outils de l
 
 **Sections et cartes**
 
-- Trois sections : **Mises à jour** (s'il y en a), **Installés**, **À découvrir** (non installés ; masquable, réglage `showUndiscovered`).
+- Trois sections : **Mises à jour** (s'il y en a), **Installés**, **À découvrir** (non installés ; masquable, réglage `showUndiscovered`). Un outil ni installé ni présent dans le dépôt source (pas encore publié) n'est proposé nulle part : ni dans la fenêtre, ni dans le menu, ni au catalogue des Réglages.
 - Une carte par outil, dans une grille qui s'adapte à la largeur de la fenêtre (cartes d'une rangée à la même hauteur) :
     - en-tête : version installée, ou `0.1.0 → 0.2.0` dans la couleur d'accentuation quand une mise à jour existe ; lien **GitHub ↗** ;
     - icône de l'app (celle du bundle installé, sinon le `.icns` du dépôt), sigle, nom complet, résumé (`ToolboxSummary`) ;

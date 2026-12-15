@@ -322,17 +322,33 @@ pub fn matches(tool: &Tool, query: &str) -> bool {
         .all(|word| haystack.contains(word))
 }
 
-/// Range les cartes : filtrées par la recherche, triées, groupées par section
-/// (les sections vides disparaissent ; « À découvrir » seulement si voulu).
+/// Outils ni installés ni présents dans le dépôt source (pas encore publiés) : OFA ne
+/// pourrait pas les compiler, il ne les propose donc pas. Rend leurs identifiants de
+/// bundle. Dépôt introuvable : rien à en conclure, la liste est vide.
+pub fn absent(cards: &[Card]) -> Vec<&'static str> {
+    if cards.iter().all(|c| c.source.version.is_none()) {
+        return Vec::new();
+    }
+    cards
+        .iter()
+        .filter(|c| !c.state.is_installed() && c.source.version.is_none() && c.build.is_none())
+        .map(|c| c.tool.bundle_id)
+        .collect()
+}
+
+/// Range les cartes : celles qu'OFA peut proposer, filtrées par la recherche, triées,
+/// groupées par section (les sections vides disparaissent ; « À découvrir » seulement
+/// si voulu).
 pub fn arrange(
     cards: &[Card],
     query: &str,
     sort: Sort,
     show_undiscovered: bool,
 ) -> Vec<(Section, Vec<Card>)> {
+    let absent = absent(cards);
     let mut shown: Vec<Card> = cards
         .iter()
-        .filter(|c| matches(c.tool, query))
+        .filter(|c| !absent.contains(&c.tool.bundle_id) && matches(c.tool, query))
         .cloned()
         .collect();
     shown.sort_by(|a, b| sort.compare(a, b));
@@ -557,6 +573,29 @@ mod tests {
         let c = card("com.skstudio.nff", ToolState::NotInstalled, Some(5), 0);
         assert!(c.update.is_none());
         assert_eq!(c.version_label(), "v0.1.0");
+    }
+
+    #[test]
+    fn a_tool_missing_from_the_source_is_not_offered() {
+        let mut cards = vec![
+            card("com.skstudio.nfm", ToolState::Running, Some(0), 5),
+            card("com.skstudio.nlf", ToolState::NotInstalled, None, 5),
+            card("com.skstudio.nls", ToolState::NotInstalled, None, 5),
+        ];
+        assert!(absent(&cards).is_empty());
+        cards[2].source = Source::default();
+        assert_eq!(absent(&cards), ["com.skstudio.nls"]);
+        let sections = arrange(&cards, "", Sort::Name, true);
+        assert_eq!(sections.len(), 2);
+        assert_eq!(sections[1].1.len(), 1);
+        assert_eq!(sections[1].1[0].tool.initials, "NLF");
+        // Installé à la main, il garde sa carte.
+        cards[2].state = ToolState::Stopped;
+        assert!(absent(&cards).is_empty());
+        // Dépôt introuvable : le catalogue reste entier.
+        cards[2].state = ToolState::NotInstalled;
+        cards.iter_mut().for_each(|c| c.source = Source::default());
+        assert!(absent(&cards).is_empty());
     }
 
     #[test]
