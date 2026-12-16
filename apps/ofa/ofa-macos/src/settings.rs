@@ -53,6 +53,9 @@ pub struct SettingsState {
     /// Refus récents à afficher sous un raccourci, par identifiant.
     pub messages: HashMap<String, String>,
     pub source_folder: String,
+    /// Où vont les nouveaux outils, et si l'utilisateur l'a choisi.
+    pub install_dir: String,
+    pub install_dir_chosen: bool,
     pub source_valid: bool,
     /// Le dossier source est un clone de NFTB (`git pull` possible).
     pub source_can_pull: bool,
@@ -174,6 +177,16 @@ define_class!(
         #[unsafe(method(resetSourceFolder:))]
         fn reset_source_folder(&self, _sender: Option<&AnyObject>) {
             app::with(crate::app::App::reset_source_folder);
+        }
+
+        #[unsafe(method(chooseInstallDir:))]
+        fn choose_install_dir(&self, _sender: Option<&AnyObject>) {
+            app::with(crate::app::App::choose_install_dir);
+        }
+
+        #[unsafe(method(resetInstallDir:))]
+        fn reset_install_dir(&self, _sender: Option<&AnyObject>) {
+            app::with(crate::app::App::reset_install_dir);
         }
 
         #[unsafe(method(checkGitHubChanged:))]
@@ -720,13 +733,18 @@ fn updates(
     };
     let secondary = NSColor::secondaryLabelColor();
 
-    let path = NSTextField::labelWithString(&ns(&state.source_folder), mtm);
-    path.setSelectable(true);
-    path.setLineBreakMode(objc2_app_kit::NSLineBreakMode::ByTruncatingMiddle);
-    path.setToolTip(Some(&ns(&state.source_folder)));
-    path.widthAnchor()
-        .constraintLessThanOrEqualToConstant(WIDTH)
-        .setActive(true);
+    let path_field = |full: &str| {
+        let field = NSTextField::labelWithString(&ns(&tools::short_path(full)), mtm);
+        field.setSelectable(true);
+        field.setLineBreakMode(objc2_app_kit::NSLineBreakMode::ByTruncatingMiddle);
+        field.setToolTip(Some(&ns(full)));
+        field
+            .widthAnchor()
+            .constraintLessThanOrEqualToConstant(WIDTH)
+            .setActive(true);
+        field
+    };
+    let path = path_field(&state.source_folder);
     let choose = button(mtm, "Choisir…", target, sel!(chooseSourceFolder:), "source");
     let reset = button(
         mtm,
@@ -752,6 +770,37 @@ fn updates(
     let folder_buttons = row(mtm, &[&choose, &reset]);
     let folder = column(mtm, &[&path, &folder_buttons, &folder_note]);
 
+    let install_path = path_field(&state.install_dir);
+    let install_choose = button(
+        mtm,
+        "Choisir…",
+        target,
+        sel!(chooseInstallDir:),
+        "install-dir",
+    );
+    let install_reset = button(
+        mtm,
+        "Par défaut",
+        target,
+        sel!(resetInstallDir:),
+        "install-dir-default",
+    );
+    install_reset.setEnabled(state.install_dir_chosen);
+    install_reset.setToolTip(Some(&ns("Le dossier d'OFA")));
+    let install_note = if tools::is_writable(&state.install_dir) {
+        note(
+            "Les nouveaux outils vont dans ce dossier, depuis OFA comme avec make install. Un outil déjà installé est mis à jour là où il se trouve.",
+            &secondary,
+        )
+    } else {
+        note(
+            "Impossible d'écrire dans ce dossier : choisissez-en un autre, par exemple Applications dans votre dossier personnel.",
+            &NSColor::systemOrangeColor(),
+        )
+    };
+    let install_buttons = row(mtm, &[&install_choose, &install_reset]);
+    let install = column(mtm, &[&install_path, &install_buttons, &install_note]);
+
     let github = checkbox(
         mtm,
         "Vérifier aussi les versions publiées sur GitHub",
@@ -761,7 +810,7 @@ fn updates(
         "github",
     );
     let github_note = note(
-        "Seul accès réseau de la boîte à outils : OFA lit la liste des versions de github.com/skidtek/NFTB, sans rien envoyer sur vous. Décoché, aucune requête.",
+        "Seul accès réseau d'OFA : il lit la liste des versions de github.com/skidtek/NFTB, sans rien envoyer sur vous. Décoché, aucune requête.",
         &secondary,
     );
     let interval =
@@ -813,6 +862,7 @@ fn updates(
         mtm,
         vec![
             [label(mtm, "Dossier source :"), folder],
+            [label(mtm, "Dossier d'installation :"), install],
             [label(mtm, "GitHub :"), github_rows],
             [label(mtm, "Prévenir :"), column(mtm, &[&badge, &notify])],
         ],

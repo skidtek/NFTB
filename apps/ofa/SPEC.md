@@ -112,7 +112,12 @@ La comparaison des versions (semver), le comptage et le tri sont du Rust pur dan
 
 **Installer et mettre à jour** (OFA compile lui-même)
 
-- OFA lance `make place APP=<app>` dans le dossier source (construit, signe, arrête l'outil et remplace l'app sans la lancer, avec `INSTALL_DIR` : le dossier où l'outil est déjà installé, sinon celui d'OFA, par exemple `~/Applications` ; `PATH` complété de `~/.cargo/bin` et Homebrew), **une compilation à la fois** (file d'attente). La sortie est lue dans un fil à part ; l'étape (Compilation, Signature, Installation) et la barre avancent avec elle.
+- OFA lance `make place APP=<app>` dans le dossier source (construit, signe, arrête l'outil et remplace l'app sans la lancer, avec `INSTALL_DIR` : voir « Dossier d'installation » ; `PATH` complété de `~/.cargo/bin` et Homebrew), **une compilation à la fois** (file d'attente). La sortie est lue dans un fil à part ; l'étape (Compilation, Signature, Installation) et la barre avancent avec elle.
+- **Dossier d'installation.** La même règle vaut pour OFA et pour `make install` au Terminal (`scripts/install.sh`), pour toutes les apps :
+    1. `INSTALL_DIR` donné à `make install` : ce dossier, retenu pour la suite (réglage partagé `installDir`) ;
+    2. outil déjà installé : mis à jour **là où il se trouve**, jamais de deuxième copie. On cherche dans le dossier choisi, puis la copie en marche, le dossier d'OFA, `/Applications`, `~/Applications`, et enfin partout où macOS connaît l'app ; les copies de compilation, la corbeille et les sauvegardes ne comptent pas ;
+    3. outil nouveau : le dossier choisi, sinon celui d'OFA, sinon `/Applications`.
+  Un dossier où l'on ne peut pas écrire est refusé avant de compiler ; une copie non remplaçable (posée par un administrateur) laisse la place au dossier choisi. Changer le dossier ne déplace pas les outils déjà installés.
 - **Annuler** arrête make, cargo et rustc d'un coup (groupe de processus) ; impossible pendant l'Installation, qui ne doit pas s'interrompre. Quitter OFA annule aussi la compilation en cours.
 - Un outil en marche est quitté puis relancé après l'installation ; un outil arrêté reste arrêté ; un outil installé pour la première fois est lancé.
 - Journal complet dans `~/Library/Logs/com.skstudio.ofa/<app>.log` ; en cas d'échec, la carte dit l'étape et la dernière ligne d'erreur, avec « Voir le journal ».
@@ -130,6 +135,7 @@ La comparaison des versions (semver), le comptage et le tri sont du Rust pur dan
 | Clé | Valeurs | Défaut |
 | --- | --- | --- |
 | `sourceFolder` | dossier du dépôt | `~/Developer/Toolbox` |
+| `installDir` (domaine partagé `com.skstudio.toolbox`) | dossier des nouveaux outils | celui d'OFA |
 | `checkGitHub` | vérifier aussi les versions publiées sur GitHub | faux |
 | `checkInterval` | à l'ouverture, chaque jour, chaque semaine | chaque jour |
 | `updateBadge` | pastille sur l'icône d'OFA quand une mise à jour existe | vrai |

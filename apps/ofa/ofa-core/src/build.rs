@@ -113,7 +113,11 @@ pub fn error_line(lines: &[String]) -> String {
     let picked = lines
         .iter()
         .map(|l| l.trim())
-        .find(|l| l.starts_with("error") || l.starts_with("fatal:") || l.starts_with("make: ***"))
+        .find(|l| {
+            ["error", "erreur", "fatal:", "make: ***"]
+                .iter()
+                .any(|p| l.starts_with(p))
+        })
         .or_else(|| lines.iter().map(|l| l.trim()).rev().find(|l| !l.is_empty()))
         .unwrap_or("raison inconnue");
     let mut text: String = picked.chars().take(160).collect();
@@ -166,37 +170,108 @@ pub fn self_replace_script(pid: u32, built: &str, installed: &str) -> String {
     )
 }
 
-/// Où installer OFA : là où il tourne, sauf s'il tourne depuis un dossier de
-/// compilation (le remplacer effacerait l'app qu'on vient de construire).
-pub fn self_install_path(running: &str) -> String {
-    if is_build_copy(running) {
-        "/Applications/OFA.app".to_owned()
-    } else {
-        running.to_owned()
+/// Dossier d'installation choisi par l'utilisateur, pour toutes les apps : clé du
+/// domaine partagé `com.skstudio.toolbox`, écrite aussi par `make install` quand on
+/// lui donne `INSTALL_DIR` (scripts/install.sh, qui suit les mêmes règles).
+pub const INSTALL_DIR_KEY: &str = "installDir";
+
+/// Dossier par défaut, quand rien n'est choisi ni installé.
+pub const SYSTEM_DIR: &str = "/Applications";
+
+/// Dossier qui contient l'app (`/Applications/NFM.app` → `/Applications`).
+pub fn parent(path: &str) -> Option<String> {
+    path.trim_end_matches('/')
+        .rsplit_once('/')
+        .map(|(dir, _)| dir.to_owned())
+        .filter(|dir| !dir.is_empty())
+}
+
+/// Où installer OFA : là où il tourne. S'il tourne depuis un dossier de compilation
+/// (le remplacer effacerait l'app qu'on vient de construire) : sa copie installée,
+/// sinon le dossier choisi, sinon `/Applications`.
+pub fn self_install_path(running: &str, installed: Option<&str>, chosen: Option<&str>) -> String {
+    if !is_stray_copy(running) {
+        return running.to_owned();
     }
+    installed
+        .filter(|p| !is_stray_copy(p))
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("{}/OFA.app", chosen.unwrap_or(SYSTEM_DIR)))
 }
 
 /// Dossier où installer un outil (`INSTALL_DIR` de `make place`) : là où il est
-/// déjà installé (une mise à jour le remplace sur place), sinon à côté d'OFA
-/// (ex. `~/Applications` pour qui n'a pas les droits sur `/Applications`).
-/// Une copie de compilation ne compte pas : `/Applications` par défaut.
-pub fn install_dir(installed_tool: Option<&str>, ofa: &str) -> String {
-    let parent = |path: &str| {
-        path.trim_end_matches('/')
-            .rsplit_once('/')
-            .map(|(dir, _)| dir.to_owned())
-            .filter(|dir| !dir.is_empty())
-    };
+/// déjà installé (une mise à jour le remplace sur place), sinon le dossier choisi,
+/// sinon à côté d'OFA (ex. `~/Applications` pour qui n'a pas les droits sur
+/// `/Applications`). Une copie de compilation ne compte pas.
+pub fn install_dir(installed_tool: Option<&str>, chosen: Option<&str>, ofa: &str) -> String {
     installed_tool
-        .filter(|p| !is_build_copy(p))
+        .filter(|p| !is_stray_copy(p))
         .and_then(parent)
-        .or_else(|| Some(ofa).filter(|p| !is_build_copy(p)).and_then(parent))
-        .unwrap_or_else(|| "/Applications".to_owned())
+        .or_else(|| chosen.map(str::to_owned))
+        .or_else(|| Some(ofa).filter(|p| !is_stray_copy(p)).and_then(parent))
+        .unwrap_or_else(|| SYSTEM_DIR.to_owned())
 }
 
-/// Une app dans `target/…` est une copie de compilation, pas une app installée.
-pub fn is_build_copy(path: &str) -> bool {
-    path.contains("/target/release/") || path.contains("/target/debug/")
+/// Où chercher un outil installé, dans l'ordre : le dossier choisi, la copie en
+/// marche (celle dont on se sert), le dossier d'OFA, `/Applications`, puis
+/// `~/Applications`. Chemins complets des apps, sans doublon.
+pub fn candidates(
+    initials: &str,
+    chosen: Option<&str>,
+    running: &[String],
+    ofa: &str,
+    home: &str,
+) -> Vec<String> {
+    let in_dir = |dir: &str| format!("{}/{initials}.app", dir.trim_end_matches('/'));
+    let own = (!is_stray_copy(ofa)).then(|| parent(ofa)).flatten();
+    let mut paths: Vec<String> = Vec::new();
+    for path in chosen
+        .map(in_dir)
+        .into_iter()
+        .chain(running.iter().cloned())
+        .chain(own.as_deref().map(in_dir))
+        .chain([in_dir(SYSTEM_DIR), in_dir(&format!("{home}/Applications"))])
+    {
+        if !is_stray_copy(&path) && !paths.contains(&path) {
+            paths.push(path);
+        }
+    }
+    paths
+}
+
+/// Un chemin saisi ou enregistré : « ~ » développé, sans « / » final ; `None` si vide
+/// ou relatif (on ne saurait pas par rapport à quoi).
+pub fn clean_dir(dir: &str, home: &str) -> Option<String> {
+    let dir = match dir.strip_prefix('~') {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("{home}{rest}"),
+        _ => dir.to_owned(),
+    };
+    let dir = dir.trim_end_matches('/');
+    dir.starts_with('/').then(|| dir.to_owned())
+}
+
+/// Le chemin tel qu'on le montre : « ~ » pour le dossier personnel.
+pub fn short_path(path: &str, home: &str) -> String {
+    match path.strip_prefix(home) {
+        Some(rest) if !home.is_empty() && (rest.is_empty() || rest.starts_with('/')) => {
+            format!("~{rest}")
+        }
+        _ => path.to_owned(),
+    }
+}
+
+/// Copie de compilation (`target/…`), corbeille ou sauvegarde : jamais l'app installée.
+pub fn is_stray_copy(path: &str) -> bool {
+    [
+        "/target/release/",
+        "/target/debug/",
+        "/.Trash/",
+        "/.Trashes/",
+        "/Backups.backupdb/",
+        "/.timemachine/",
+    ]
+    .iter()
+    .any(|part| path.contains(part))
 }
 
 /// File des compilations : une seule à la fois, dans l'ordre demandé.
@@ -355,13 +430,21 @@ mod tests {
 
     #[test]
     fn ofa_replaces_the_installed_app_never_its_own_build() {
+        let build = "/dossier/Toolbox/target/release/OFA.app";
+        let home = "/Users/moi/Applications/OFA.app";
         assert_eq!(
-            self_install_path("/dossier/Toolbox/target/release/OFA.app"),
+            self_install_path(build, None, None),
             "/Applications/OFA.app"
         );
         assert_eq!(
-            self_install_path("/dossier/Applications/OFA.app"),
-            "/dossier/Applications/OFA.app"
+            self_install_path(build, None, Some("/Outils")),
+            "/Outils/OFA.app"
+        );
+        assert_eq!(self_install_path(build, Some(home), Some("/Outils")), home);
+        assert_eq!(
+            self_install_path(home, Some("/Applications/OFA.app"), Some("/Outils")),
+            home,
+            "installé : toujours là où il tourne"
         );
         let script = self_replace_script(42, "/a b/OFA.app", "/Applications/l'app.app");
         assert!(script.contains("kill -0 42"));
@@ -374,21 +457,69 @@ mod tests {
     }
 
     #[test]
-    fn tools_install_where_they_are_or_next_to_ofa() {
+    fn tools_install_where_they_are_then_in_the_chosen_folder() {
         let home_ofa = "/Users/moi/Applications/OFA.app";
-        assert_eq!(install_dir(None, home_ofa), "/Users/moi/Applications");
+        let chosen = Some("/Outils");
+        assert_eq!(install_dir(None, None, home_ofa), "/Users/moi/Applications");
+        assert_eq!(install_dir(None, chosen, home_ofa), "/Outils");
         assert_eq!(
-            install_dir(Some("/Applications/NFM.app"), home_ofa),
+            install_dir(Some("/Applications/NFM.app"), chosen, home_ofa),
             "/Applications",
             "une mise à jour remplace l'app sur place"
         );
-        assert_eq!(install_dir(None, "/Applications/OFA.app"), "/Applications");
         let build = "/x/Toolbox/target/release/OFA.app";
-        assert_eq!(install_dir(None, build), "/Applications");
+        assert_eq!(install_dir(None, None, build), "/Applications");
+        assert_eq!(install_dir(None, chosen, build), "/Outils");
         assert_eq!(
-            install_dir(Some("/x/Toolbox/target/release/NFM.app"), home_ofa),
+            install_dir(Some("/x/Toolbox/target/release/NFM.app"), None, home_ofa),
             "/Users/moi/Applications"
         );
+    }
+
+    #[test]
+    fn the_chosen_then_running_copy_is_found_first() {
+        let running = [
+            "/x/target/release/NFM.app".to_owned(),
+            "/Ailleurs/NFM.app".to_owned(),
+        ];
+        let home = "/Users/moi";
+        assert_eq!(
+            candidates(
+                "NFM",
+                Some("/Outils"),
+                &running,
+                "/Applications/OFA.app",
+                home
+            ),
+            [
+                "/Outils/NFM.app",
+                "/Ailleurs/NFM.app",
+                "/Applications/NFM.app",
+                "/Users/moi/Applications/NFM.app",
+            ]
+        );
+        assert_eq!(
+            candidates("NFM", None, &[], "/x/target/release/OFA.app", home),
+            ["/Applications/NFM.app", "/Users/moi/Applications/NFM.app"]
+        );
+        assert!(is_stray_copy("/Users/moi/.Trash/NFM.app"));
+    }
+
+    #[test]
+    fn folders_are_cleaned_and_shortened() {
+        let home = "/Users/moi";
+        assert_eq!(
+            clean_dir("~/Applications/", home).as_deref(),
+            Some("/Users/moi/Applications")
+        );
+        assert_eq!(clean_dir("/Mes Apps", home).as_deref(), Some("/Mes Apps"));
+        assert_eq!(clean_dir("", home), None);
+        assert_eq!(clean_dir("Applications", home), None);
+        assert_eq!(
+            short_path("/Users/moi/Applications", home),
+            "~/Applications"
+        );
+        assert_eq!(short_path("/Users/moineau/A", home), "/Users/moineau/A");
     }
 
     #[test]

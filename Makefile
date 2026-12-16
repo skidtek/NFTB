@@ -2,11 +2,11 @@
 # (NFM par défaut). Les noms sont lus dans apps/<app>/<app>/Info.plist.
 
 APP ?= nfm
-# Dossier d'installation (/Applications par défaut) :
+# Dossier d'installation, pour n'importe quelle app :
 #   INSTALL_DIR=~/Applications make install APP=ofa
-# Un « ~ » en tête est remplacé par le dossier personnel, même entre guillemets.
-INSTALL_DIR ?= /Applications
-DEST = $(patsubst ~%,$(HOME)%,$(INSTALL_DIR))
+# Il est retenu : ensuite, `make install APP=…` suffit, et met à jour l'app là où elle
+# est. Sans choix : /Applications. Toute la règle est dans scripts/install.sh.
+export INSTALL_DIR
 # Crates en Rust pur, testés par make check (un par app).
 CORE_CRATES := ofa nfm nfp nff ncb nlf-core
 PLIST := apps/$(APP)/$(APP)/Info.plist
@@ -23,15 +23,13 @@ stop:
 	pkill -x $(EXECUTABLE) || true
 	while pgrep -qx $(EXECUTABLE); do sleep 0.2; done
 
-# Construit et remplace l'app dans $(INSTALL_DIR), sans la lancer (OFA s'en sert
-# pour qu'un outil arrêté reste arrêté).
-place: bundle stop
-	mkdir -p "$(DEST)"
-	rm -rf "$(DEST)/$(NAME).app"
-	cp -R "target/release/$(NAME).app" "$(DEST)/$(NAME).app"
+# Construit et remplace l'app, sans la lancer (OFA s'en sert pour qu'un outil arrêté
+# reste arrêté).
+place:
+	@./scripts/install.sh $(APP)
 
-install: place
-	open "$(DEST)/$(NAME).app"
+install:
+	@./scripts/install.sh --open $(APP)
 
 run: bundle stop
 	open "target/release/$(NAME).app"
@@ -40,10 +38,12 @@ run: bundle stop
 nouveautes:
 	./scripts/nouveautes.py
 
-# Toutes les apps : page « Nouveautés » de chaque fonction nouvelle, format, lints,
+# Toutes les apps : page « Nouveautés » de chaque fonction nouvelle, dossier
+# d'installation respecté par les mises à jour, format, lints,
 # tests des crates en Rust pur (*-core).
 check:
 	./scripts/check-news.sh
+	./scripts/test-install.sh
 	cargo fmt --all
 	cargo clippy --all-targets -- -D warnings
 	cargo test $(addprefix -p ,$(CORE_CRATES)) -p toolbox-kit

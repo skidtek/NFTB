@@ -93,6 +93,8 @@ pub struct Job {
     pub first_install: bool,
     /// C'est OFA lui-même : on compile seulement, l'installation se fait après sa sortie.
     pub is_self: bool,
+    /// Dossier où l'app est installée (`INSTALL_DIR`).
+    pub install_dir: String,
     pub cancelled: bool,
     rx: Receiver<Event>,
     pgid: u32,
@@ -109,6 +111,13 @@ impl Job {
         pull: bool,
         install_dir: &str,
     ) -> Result<Self, String> {
+        // Avant de compiler : inutile d'attendre plusieurs minutes pour un refus.
+        if !crate::tools::is_writable(install_dir) {
+            return Err(format!(
+                "impossible d'écrire dans {}. Choisissez un autre dossier dans Réglages → Mises à jour",
+                crate::tools::short_path(install_dir)
+            ));
+        }
         let app = tool.initials.to_lowercase();
         let is_self = tool.bundle_id == ofa_core::BUNDLE_ID;
         // OFA ne peut pas s'arrêter lui-même au milieu de `make place`.
@@ -194,6 +203,7 @@ impl Job {
             was_running,
             first_install,
             is_self,
+            install_dir: install_dir.to_owned(),
             cancelled: false,
             rx,
             pgid,
@@ -265,14 +275,13 @@ impl Job {
 
 /// Après la compilation d'OFA lui-même : un petit script, détaché, attend qu'OFA
 /// soit sorti, remplace l'app et la relance. L'appelant quitte OFA juste après.
-pub fn replace_self(folder: &Path, installed: &Path) -> Result<(), String> {
+pub fn replace_self(folder: &Path, installed: &str) -> Result<(), String> {
     let plist = std::fs::read_to_string(folder.join("apps/ofa/ofa/Info.plist"))
         .map_err(|e| e.to_string())?;
     let name = build::plist_string(&plist, "CFBundleName").ok_or("CFBundleName absent")?;
     let built = folder.join("target/release").join(format!("{name}.app"));
-    let installed = build::self_install_path(&installed.to_string_lossy());
     let script =
-        build::self_replace_script(std::process::id(), &built.to_string_lossy(), &installed);
+        build::self_replace_script(std::process::id(), &built.to_string_lossy(), installed);
     Command::new("/bin/sh")
         .args(["-c", &script])
         // `open` transmet l'environnement : la nouvelle version ne doit pas recompiler.

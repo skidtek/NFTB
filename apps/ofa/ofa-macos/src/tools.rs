@@ -2,9 +2,12 @@
 
 use objc2::rc::Retained;
 use objc2_app_kit::{NSImage, NSRunningApplication, NSWorkspace};
-use objc2_foundation::{NSArray, NSBundle, NSDictionary, NSSize, NSString, NSURL};
+use objc2_foundation::{NSArray, NSBundle, NSDictionary, NSFileManager, NSSize, NSString, NSURL};
+use std::path::Path;
+
 use ofa_core::Tool;
 use ofa_core::actions::{self, ACTIONS_KEY, Action, GROUP_KEY, RawAction, TITLE_KEY, URL_KEY};
+use ofa_core::build;
 use ofa_core::state::{self, Entry};
 use toolbox_kit::{system, toolbox};
 
@@ -13,31 +16,83 @@ pub fn own_path() -> String {
     NSBundle::mainBundle().bundlePath().to_string()
 }
 
-/// L'app installée : `<SIGLE>.app` dans le dossier d'OFA (là où il installe les
-/// outils), puis dans `/Applications`. macOS, lui, peut désigner une copie de
-/// compilation (`target/release`), qui n'est pas l'app de l'utilisateur.
+fn home() -> String {
+    std::env::var("HOME").unwrap_or_default()
+}
+
+/// Dossier d'installation choisi pour toutes les apps, s'il y en a un.
+pub fn chosen_dir() -> Option<String> {
+    build::clean_dir(&toolbox::shared_string(build::INSTALL_DIR_KEY)?, &home())
+}
+
+/// Choisit le dossier d'installation (`None` : à côté d'OFA).
+pub fn set_chosen_dir(path: Option<&str>) {
+    toolbox::set_shared_string(build::INSTALL_DIR_KEY, path);
+}
+
+/// Où iront les nouveaux outils.
+pub fn new_tools_dir() -> String {
+    build::install_dir(None, chosen_dir().as_deref(), &own_path())
+}
+
+/// Où installer ou mettre à jour cet outil. Une copie qu'on n'a pas le droit de
+/// remplacer (posée par un administrateur) laisse la place au dossier choisi.
+pub fn install_dir(tool: &Tool) -> String {
+    let installed = app_path(tool.bundle_id)
+        .filter(|path| build::parent(path).is_some_and(|dir| is_writable(&dir)));
+    build::install_dir(installed.as_deref(), chosen_dir().as_deref(), &own_path())
+}
+
+/// Peut-on écrire dans ce dossier ? S'il n'existe pas encore : son premier parent.
+pub fn is_writable(dir: &str) -> bool {
+    let Some(existing) = Path::new(dir).ancestors().find(|p| p.exists()) else {
+        return false;
+    };
+    existing.is_dir()
+        && NSFileManager::defaultManager()
+            .isWritableFileAtPath(&NSString::from_str(&existing.to_string_lossy()))
+}
+
+/// Le chemin tel qu'on le montre (« ~/Applications »).
+pub fn short_path(path: &str) -> String {
+    build::short_path(path, &home())
+}
+
+/// L'app installée, cherchée dans les dossiers de `build::candidates`, puis partout
+/// où macOS en connaît une copie (app déplacée à la main). Jamais une copie de
+/// compilation. OFA lui-même : la copie qui tourne.
 pub fn app_url(bundle_id: &str) -> Option<Retained<NSURL>> {
     let initials = bundle_id.rsplit('.').next()?.to_uppercase();
-    let own_dir = ofa_core::build::install_dir(None, &own_path());
-    let mut dirs = vec![own_dir.as_str()];
-    if own_dir != "/Applications" {
-        dirs.push("/Applications");
+    let id = NSString::from_str(bundle_id);
+    let path_of = |url: &NSURL| url.path().map(|p| p.to_string());
+    let file_url = |path: &str| NSURL::fileURLWithPath(&NSString::from_str(path));
+    let own = own_path();
+    if bundle_id == ofa_core::BUNDLE_ID && !build::is_stray_copy(&own) {
+        return Some(file_url(&own));
     }
-    for dir in dirs {
-        let url = NSURL::fileURLWithPath(&NSString::from_str(&format!("{dir}/{initials}.app")));
-        let matches = NSBundle::bundleWithURL(&url)
-            .and_then(|b| b.bundleIdentifier())
-            .is_some_and(|id| id.to_string() == bundle_id);
-        if matches {
-            return Some(url);
-        }
-    }
-    NSWorkspace::sharedWorkspace()
-        .URLForApplicationWithBundleIdentifier(&NSString::from_str(bundle_id))
-        .filter(|url| {
-            url.path()
-                .is_some_and(|p| !ofa_core::build::is_build_copy(&p.to_string()))
+    let running: Vec<String> = NSRunningApplication::runningApplicationsWithBundleIdentifier(&id)
+        .iter()
+        .filter_map(|app| path_of(&*app.bundleURL()?))
+        .collect();
+    build::candidates(&initials, chosen_dir().as_deref(), &running, &own, &home())
+        .iter()
+        .map(|path| file_url(path))
+        .find(|url| {
+            NSBundle::bundleWithURL(url)
+                .and_then(|b| b.bundleIdentifier())
+                .is_some_and(|found| found.to_string() == bundle_id)
         })
+        .or_else(|| {
+            NSWorkspace::sharedWorkspace()
+                .URLsForApplicationsWithBundleIdentifier(&id)
+                .iter()
+                .find(|url| path_of(url).is_some_and(|p| !build::is_stray_copy(&p)))
+        })
+}
+
+/// Chemin de l'app installée.
+pub fn app_path(bundle_id: &str) -> Option<String> {
+    app_url(bundle_id)?.path().map(|p| p.to_string())
 }
 
 /// Ferme les autres copies d'OFA (ex. celle de `target/release`), pas celle-ci.

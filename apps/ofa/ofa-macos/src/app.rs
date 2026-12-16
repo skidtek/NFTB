@@ -542,11 +542,8 @@ impl App {
             .iter()
             .chain(self.self_card.borrow().iter())
             .any(|c| c.tool.bundle_id == tool.bundle_id && c.needs_pull());
-        // Sur place pour une mise à jour, sinon à côté d'OFA.
-        let installed = tools::app_url(tool.bundle_id)
-            .and_then(|url| url.path())
-            .map(|path| path.to_string());
-        let install_dir = ofa_core::build::install_dir(installed.as_deref(), &tools::own_path());
+        // Sur place pour une mise à jour, sinon dans le dossier choisi.
+        let install_dir = tools::install_dir(tool);
         match crate::builder::Job::start(
             tool,
             &crate::source::folder(),
@@ -610,13 +607,12 @@ impl App {
             self.announce(&format!("Échec de la compilation de {}", tool.initials));
         } else if job.is_self {
             // OFA : un script le remplace et le relance une fois sorti.
-            let installed = objc2_foundation::NSBundle::mainBundle()
-                .bundlePath()
-                .to_string();
-            match crate::builder::replace_self(
-                &crate::source::folder(),
-                std::path::Path::new(&installed),
-            ) {
+            let installed = ofa_core::build::self_install_path(
+                &tools::own_path(),
+                tools::app_path(tool.bundle_id).as_deref(),
+                tools::chosen_dir().as_deref(),
+            );
+            match crate::builder::replace_self(&crate::source::folder(), &installed) {
                 Ok(()) => {
                     tools::quit_other_copies();
                     tracing::info!("OFA compilé : relance sur la nouvelle version");
@@ -636,7 +632,11 @@ impl App {
         } else {
             tracing::info!(outil = tool.initials, "installé");
             if job.was_running || job.first_install {
-                tools::launch(tool);
+                // La copie qu'on vient d'installer, même s'il en existe une autre.
+                let installed = format!("{}/{}.app", job.install_dir, tool.initials);
+                if !system::open_path(&installed) {
+                    tools::launch(tool);
+                }
             }
             self.announce(&format!("{} est installé", tool.initials));
         }
@@ -890,6 +890,8 @@ impl App {
             source_folder: crate::source::folder().display().to_string(),
             source_valid: crate::source::folder_is_valid(&crate::source::folder()),
             source_can_pull: crate::source::can_pull(&crate::source::folder()),
+            install_dir: tools::new_tools_dir(),
+            install_dir_chosen: tools::chosen_dir().is_some(),
             check_github: crate::github::enabled(),
             check_interval: crate::github::interval(),
             last_check: crate::github::last_check(),
@@ -993,6 +995,22 @@ impl App {
 
     pub fn reset_source_folder(&self) {
         crate::source::set_folder(None);
+        self.refresh_sources(true);
+        self.refresh_settings();
+    }
+
+    /// Dossier des nouveaux outils, retenu pour toutes les apps (`make install` aussi).
+    pub fn choose_install_dir(&self) {
+        if let Some(path) = toolbox_kit::dialogs::choose_folder(self.mtm, "Choisir") {
+            tools::set_chosen_dir(Some(&path));
+            tracing::info!("dossier d'installation choisi");
+            self.refresh_sources(true);
+            self.refresh_settings();
+        }
+    }
+
+    pub fn reset_install_dir(&self) {
+        tools::set_chosen_dir(None);
         self.refresh_sources(true);
         self.refresh_settings();
     }

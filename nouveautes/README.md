@@ -11,7 +11,18 @@ Tout ce qui a été ajouté, du plus récent au plus ancien.
 | NFM — Never Forget Meeting | [0.2.0](#nfm-v0.2.0) · [0.1.0](#nfm-v0.1.0) |
 | NFP — Never Forget a Paste | [0.4.0](#nfp-v0.4.0) · [0.3.0](#nfp-v0.3.0) · [0.2.0](#nfp-v0.2.0) · [0.1.0](#nfp-v0.1.0) |
 | NLF — Never Lose Focus | [0.3.0](#nlf-v0.3.0) · [0.2.0](#nlf-v0.2.0) · [0.1.0](#nlf-v0.1.0) |
-| OFA — One For All | [0.4.1](#ofa-v0.4.1) · [0.4.0](#ofa-v0.4.0) · [0.3.1](#ofa-v0.3.1) · [0.3.0](#ofa-v0.3.0) · [0.2.2](#ofa-v0.2.2) · [0.2.1](#ofa-v0.2.1) · [0.2.0](#ofa-v0.2.0) · [0.1.1](#ofa-v0.1.1) · [0.1.0](#ofa-v0.1.0) |
+| OFA — One For All | [0.5.0](#ofa-v0.5.0) · [0.4.1](#ofa-v0.4.1) · [0.4.0](#ofa-v0.4.0) · [0.3.1](#ofa-v0.3.1) · [0.3.0](#ofa-v0.3.0) · [0.2.2](#ofa-v0.2.2) · [0.2.1](#ofa-v0.2.1) · [0.2.0](#ofa-v0.2.0) · [0.1.1](#ofa-v0.1.1) · [0.1.0](#ofa-v0.1.0) |
+
+<!-- 2026-12-16 -->
+## 16 décembre 2026
+
+<a id="ofa-v0.5.0"></a>
+
+### OFA 0.5.0 : Vos outils dans le dossier de votre choix
+
+Choisissez où installer les nouveaux outils dans Réglages → Mises à jour → Dossier d'installation. OFA et make install s'en souviennent, et chaque mise à jour remplace l'outil là où il se trouve, sans créer de deuxième copie.
+
+![Réglages d'OFA : le dossier d'installation, réglé sur ~/Applications](../apps/ofa/ofa-macos/nouveautes/dossier-installation.jpg)
 
 <!-- 2026-12-15 -->
 ## 15 décembre 2026
