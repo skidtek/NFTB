@@ -104,6 +104,14 @@ impl Meeting {
         )
     }
 
+    /// Le lieu à afficher à côté du lien `shown` : `None` s'il ne dit rien de plus
+    /// (pas de lieu, ou ce même lien, que l'invitation répète souvent).
+    pub fn location_beside(&self, shown: &crate::link::VideoLink) -> Option<&str> {
+        let location = self.location.as_deref()?.trim();
+        let repeats = crate::link::unwrap_safe_links(location) == shown.url.as_str();
+        (!location.is_empty() && !repeats).then_some(location)
+    }
+
     /// Vrai si la réunion est terminée à `now`.
     pub fn is_over(&self, now: Timestamp) -> bool {
         self.end <= now
@@ -166,6 +174,21 @@ mod tests {
         assert!(m.video_link().is_none());
         m.notes = Some("Rejoindre : https://meet.google.com/abc-defg-hij".into());
         assert_eq!(m.video_link().unwrap().service, crate::link::Service::Meet);
+    }
+
+    #[test]
+    fn location_is_not_shown_twice_next_to_the_link() {
+        let mut m = sample("a", 0, 10);
+        m.location = Some("https://meet.jit.si/Demo ".into());
+        let link = m.video_link().unwrap();
+        assert_eq!(m.location_beside(&link), None);
+        // Une vraie salle reste affichée, où que soit le lien.
+        m.location = Some("Salle 3".into());
+        m.notes = Some("Rejoindre : https://meet.jit.si/Demo".into());
+        assert_eq!(m.video_link().unwrap(), link);
+        assert_eq!(m.location_beside(&link), Some("Salle 3"));
+        m.location = None;
+        assert_eq!(m.location_beside(&link), None);
     }
 
     #[test]

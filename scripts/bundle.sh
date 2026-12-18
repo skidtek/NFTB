@@ -7,7 +7,8 @@
 #   Info.plist        obligatoire ; CFBundleName et CFBundleExecutable y sont lus
 #   *.entitlements    facultatif
 #   *.icns            facultatif (icône, cf. scripts/make-icns.sh)
-# Résultat : target/release/<CFBundleName>.app
+# Résultat : target/release/<CFBundleName>.app, ou BUNDLE_DIR/<CFBundleName>.app
+# (scripts/release.sh, pour ne pas toucher à une app lancée depuis target/release).
 #
 # Identité de signature : variable SIGN_IDENTITY (nom du certificat dans le
 # Trousseau). Par défaut « SKStudio Dev » s'il est présent : une identité stable
@@ -44,11 +45,15 @@ if [ -z "$IDENTITY" ]; then
   fi
 fi
 
-APP="$ROOT/target/release/$NAME.app"
+APP="${BUNDLE_DIR:-$ROOT/target/release}/$NAME.app"
 VERSION="$(cargo metadata --no-deps --format-version 1 \
   | /usr/bin/python3 -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]==sys.argv[1]))' "$EXECUTABLE")"
 BUILD="$(git rev-list --count HEAD 2>/dev/null || echo 0)"
 
+# Les chemins de ce Mac (donc le nom de l'utilisateur) ne doivent pas finir dans le
+# binaire. Séparateur 0x1f : le dossier peut contenir des espaces.
+SEP=$'\x1f'
+export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=~${SEP}--remap-path-prefix=$ROOT=."
 cargo build --release -p "$EXECUTABLE" --target aarch64-apple-darwin
 
 rm -rf "$APP"

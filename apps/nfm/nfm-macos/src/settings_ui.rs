@@ -22,12 +22,14 @@ use toolbox_kit::color;
 use toolbox_kit::hotkey::Shortcut;
 use toolbox_kit::login_item::LoginItem;
 use toolbox_kit::shortcut_recorder::ShortcutRecorder;
+use toolbox_kit::whats_new;
 
 use crate::app;
 use crate::calendar::CalendarInfo;
 
 /// Identifiants des cases de l'onglet Général.
 pub const SHOW_ICON: &str = "showMenuBarIcon";
+pub const SHOW_LINK: &str = "showLinkInAlert";
 pub const SHOW_COUNTDOWN: &str = "showCountdownInMenuBar";
 pub const SKIP_ALL_DAY: &str = "skipAllDay";
 pub const SKIP_DECLINED: &str = "skipDeclined";
@@ -389,6 +391,14 @@ pub fn general_view(
             Some("Alerte :"),
             Retained::into_super(Retained::into_super(lead.into_super())),
         ),
+        (
+            None,
+            check(
+                "Afficher le lien de la réunion, à copier d'un clic",
+                SHOW_LINK,
+                settings.show_link_in_alert,
+            ),
+        ),
         (Some("Son :"), Retained::into_super(sound_row)),
         (
             Some("Barre des menus :"),
@@ -451,8 +461,8 @@ pub fn general_view(
             NSFont::smallSystemFontSize(),
         )));
         note.setTextColor(Some(&NSColor::secondaryLabelColor()));
-        // Juste sous « Barre des menus » (5e ligne).
-        rows.insert(5, (None, Retained::into_super(Retained::into_super(note))));
+        // Juste sous « Barre des menus » (6e ligne).
+        rows.insert(6, (None, Retained::into_super(Retained::into_super(note))));
     }
 
     // Raccourci global « Rejoindre la prochaine réunion », facultatif.
@@ -491,6 +501,10 @@ pub fn general_view(
     help.setTextColor(Some(&help_color));
     help.setPreferredMaxLayoutWidth(320.0);
     rows.push((None, Retained::into_super(Retained::into_super(help))));
+    rows.push((
+        Some("Nouveautés :"),
+        whats_new::control(mtm, crate::news::NOTES),
+    ));
     padded(mtm, &form(mtm, rows), 24.0)
 }
 

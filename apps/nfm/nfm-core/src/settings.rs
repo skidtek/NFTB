@@ -41,6 +41,8 @@ pub struct Settings {
     pub skip_declined: bool,
     /// `soundName` : vide = aucun son.
     pub sound_name: String,
+    /// `showLinkInAlert` : l'alerte montre le lien de la réunion, qu'un clic copie.
+    pub show_link_in_alert: bool,
     /// `showCountdownInMenuBar`
     pub show_countdown_in_menu_bar: bool,
     /// `showMenuBarIcon` (contrat du lanceur : icône masquable).
@@ -57,6 +59,7 @@ impl Default for Settings {
             skip_all_day: true,
             skip_declined: true,
             sound_name: DEFAULT_SOUND.to_owned(),
+            show_link_in_alert: true,
             show_countdown_in_menu_bar: true,
             show_menu_bar_icon: true,
             calendar_overrides: HashMap::new(),

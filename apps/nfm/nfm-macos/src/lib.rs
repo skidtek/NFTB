@@ -5,6 +5,7 @@ mod app;
 mod calendar;
 mod delegate;
 mod menu;
+mod news;
 mod prefs;
 mod settings_ui;
 

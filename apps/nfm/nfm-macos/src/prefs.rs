@@ -13,6 +13,7 @@ const ENABLED: &str = "enabledCalendarIds";
 const SKIP_ALL_DAY: &str = "skipAllDay";
 const SKIP_DECLINED: &str = "skipDeclined";
 const SOUND: &str = "soundName";
+const SHOW_LINK: &str = "showLinkInAlert";
 const COUNTDOWN: &str = "showCountdownInMenuBar";
 const SHOW_ICON: &str = "showMenuBarIcon";
 const OVERRIDES: &str = "calendarOverrides";
@@ -59,6 +60,7 @@ pub fn load() -> Settings {
         sound_name: d
             .stringForKey(&key(SOUND))
             .map_or(base.sound_name, |s| s.to_string()),
+        show_link_in_alert: bool_or(&d, SHOW_LINK, base.show_link_in_alert),
         show_countdown_in_menu_bar: bool_or(&d, COUNTDOWN, base.show_countdown_in_menu_bar),
         // Même interrupteur que « Icône séparée » dans OFA (domaine partagé) ;
         // le réglage local sert de valeur de départ.
@@ -112,6 +114,7 @@ pub fn save(settings: &Settings) {
     d.setBool_forKey(settings.skip_declined, &key(SKIP_DECLINED));
     // SAFETY: un NSString est une valeur de property list valide.
     unsafe { d.setObject_forKey(Some(&NSString::from_str(&settings.sound_name)), &key(SOUND)) };
+    d.setBool_forKey(settings.show_link_in_alert, &key(SHOW_LINK));
     d.setBool_forKey(settings.show_countdown_in_menu_bar, &key(COUNTDOWN));
     d.setBool_forKey(settings.show_menu_bar_icon, &key(SHOW_ICON));
     toolbox::set_icon_visible(BUNDLE_ID, settings.show_menu_bar_icon);

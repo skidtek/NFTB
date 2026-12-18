@@ -122,6 +122,11 @@ define_class!(
             app::with(App::open_settings);
         }
 
+        #[unsafe(method(openWhatsNew:))]
+        fn open_whats_new(&self, _sender: Option<&AnyObject>) {
+            toolbox_kit::whats_new::show(self.mtm(), crate::news::NOTES);
+        }
+
         #[unsafe(method(openCalendar:))]
         fn open_calendar(&self, _sender: Option<&AnyObject>) {
             system::open_path(CALENDAR_APP);

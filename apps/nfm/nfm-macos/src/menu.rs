@@ -45,6 +45,12 @@ pub fn fill(
         }
     }
     menu.addItem(&separator(mtm));
+    menu.addItem(&menu_item(
+        mtm,
+        &format!("Nouveautés de {APP_NAME}…"),
+        Some(sel!(openWhatsNew:)),
+        "",
+    ));
     menu.addItem(&menu_item(mtm, "Réglages…", Some(sel!(openSettings:)), ","));
     menu.addItem(&menu_item(
         mtm,

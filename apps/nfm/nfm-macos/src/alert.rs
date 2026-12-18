@@ -6,17 +6,18 @@ use block2::RcBlock;
 use nfm_core::{Meeting, Snooze, TextColor, Timestamp, label};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
-use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSAccessibility, NSAnimatablePropertyContainer, NSAnimationContext, NSApplication,
-    NSBackingStoreType, NSBox, NSBoxType, NSButton, NSCellImagePosition, NSColor, NSControlSize,
-    NSFont, NSFontWeightBold, NSFontWeightMedium, NSFontWeightRegular, NSGlassEffectView,
-    NSGlassEffectViewStyle, NSImage, NSLayoutAttribute, NSPanel, NSPopUpButton, NSScreen,
+    NSAccessibility, NSAccessibilityButtonRole, NSAnimatablePropertyContainer, NSAnimationContext,
+    NSApplication, NSBackingStoreType, NSBox, NSBoxType, NSButton, NSCellImagePosition, NSColor,
+    NSControlSize, NSCursor, NSEvent, NSFont, NSFontWeightBold, NSFontWeightMedium,
+    NSFontWeightRegular, NSGlassEffectView, NSGlassEffectViewStyle, NSImage, NSLayoutAttribute,
+    NSLayoutConstraintOrientation, NSLineBreakMode, NSPanel, NSPopUpButton, NSScreen,
     NSScreenSaverWindowLevel, NSSound, NSStackView, NSTextAlignment, NSTextField,
     NSUserInterfaceLayoutOrientation, NSView, NSWindowCollectionBehavior, NSWindowStyleMask,
     NSWorkspace,
 };
-use objc2_foundation::{NSArray, NSDate, NSDateFormatter, NSRect, NSString};
+use objc2_foundation::{NSArray, NSDate, NSDateFormatter, NSPoint, NSRect, NSString};
 
 /// Durée du fondu d'apparition.
 const FADE_SECONDS: f64 = 0.2;
@@ -37,6 +38,114 @@ define_class!(
         }
     }
 );
+
+const COPY_HINT: &str = "Cliquer pour copier le lien";
+/// Largeur du lien affiché : ceux de Teams font plusieurs centaines de caractères.
+const MAX_LINK_WIDTH: f64 = 640.0;
+const COPIED: &str = "Lien copié";
+
+struct CopyLinkIvars {
+    url: String,
+    hint: Retained<NSTextField>,
+}
+
+define_class!(
+    // SAFETY: sous-classe de NSStackView sans `Drop`, utilisée sur le thread
+    // principal uniquement.
+    #[unsafe(super(NSStackView, NSView, objc2_app_kit::NSResponder, objc2::runtime::NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "NFMCopyLink"]
+    #[ivars = CopyLinkIvars]
+    /// Le lien de la réunion : un clic le copie, sans fermer l'alerte.
+    struct CopyLink;
+
+    impl CopyLink {
+        // Les textes qu'elle contient ne doivent pas recevoir le clic à sa place.
+        #[unsafe(method_id(hitTest:))]
+        fn hit_test(&self, point: NSPoint) -> Option<Retained<NSView>> {
+            // SAFETY: même signature que la méthode de NSView.
+            let hit: Option<Retained<NSView>> = unsafe { msg_send![super(self), hitTest: point] };
+            hit.map(|_| Retained::into_super(Retained::into_super(self.retain())))
+        }
+
+        // Sur un deuxième écran, le panneau n'est pas actif : un seul clic suffit.
+        #[unsafe(method(acceptsFirstMouse:))]
+        fn accepts_first_mouse(&self, _event: Option<&NSEvent>) -> bool {
+            true
+        }
+
+        // Le clic est gardé ici : `mouseUp:` ne viendrait pas sinon.
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, _event: &NSEvent) {}
+
+        // Au relâchement, comme un bouton : glisser hors du lien annule.
+        #[unsafe(method(mouseUp:))]
+        fn mouse_up(&self, event: &NSEvent) {
+            let point = self.convertPoint_fromView(event.locationInWindow(), None);
+            if self.mouse_inRect(point, self.bounds()) {
+                self.copy_link();
+            }
+        }
+
+        #[unsafe(method(resetCursorRects))]
+        fn reset_cursor_rects(&self) {
+            self.addCursorRect_cursor(self.bounds(), &NSCursor::pointingHandCursor());
+        }
+
+        #[unsafe(method(accessibilityPerformPress))]
+        fn accessibility_perform_press(&self) -> bool {
+            self.copy_link();
+            true
+        }
+    }
+);
+
+impl CopyLink {
+    fn new(mtm: MainThreadMarker, url: String, max_width: f64) -> Retained<Self> {
+        // Sur une ligne, coupé au milieu : le site et la fin restent lisibles.
+        let text = NSTextField::labelWithString(&NSString::from_str(&url), mtm);
+        text.setFont(Some(&NSFont::systemFontOfSize(22.0)));
+        text.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        text.setLineBreakMode(NSLineBreakMode::ByTruncatingMiddle);
+        text.setContentCompressionResistancePriority_forOrientation(
+            250.0,
+            NSLayoutConstraintOrientation::Horizontal,
+        );
+        text.widthAnchor()
+            .constraintLessThanOrEqualToConstant(max_width)
+            .setActive(true);
+        let hint = label(mtm, COPY_HINT, 15.0, false);
+        let this = Self::alloc(mtm).set_ivars(CopyLinkIvars {
+            url,
+            hint: hint.clone(),
+        });
+        // SAFETY: `initWithFrame:` de NSView, appelé une seule fois sur un objet
+        // fraîchement alloué.
+        let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: NSRect::ZERO] };
+        this.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+        this.setAlignment(NSLayoutAttribute::CenterX);
+        this.setSpacing(4.0);
+        this.addArrangedSubview(&text);
+        this.addArrangedSubview(&hint);
+        this.setAccessibilityElement(true);
+        // SAFETY: constante de rôle fournie par AppKit.
+        this.setAccessibilityRole(Some(unsafe { NSAccessibilityButtonRole }));
+        this.setAccessibilityLabel(Some(&NSString::from_str("Copier le lien")));
+        this
+    }
+
+    fn copy_link(&self) {
+        let ivars = self.ivars();
+        if !toolbox_kit::system::copy_text(&ivars.url) {
+            tracing::warn!("lien non copié");
+            return;
+        }
+        tracing::info!("lien copié");
+        ivars.hint.setStringValue(&NSString::from_str(COPIED));
+        ivars.hint.setTextColor(Some(&NSColor::labelColor()));
+        self.setAccessibilityLabel(Some(&NSString::from_str(COPIED)));
+    }
+}
 
 impl AlertPanel {
     fn new(mtm: MainThreadMarker, frame: NSRect) -> Retained<Self> {
@@ -90,6 +199,7 @@ pub fn show(
     now: Timestamp,
     time: &NSDateFormatter,
     sound: Option<&str>,
+    show_link: bool,
 ) -> AlertWindows {
     let main_frame = NSScreen::mainScreen(mtm).map(|s| s.frame());
     let reduce_motion = NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
@@ -99,7 +209,14 @@ pub fn show(
         .map(|screen| {
             let frame = screen.frame();
             let panel = AlertPanel::new(mtm, frame);
-            panel.setContentView(Some(&content(mtm, meeting, now, time, frame.size.width)));
+            panel.setContentView(Some(&content(
+                mtm,
+                meeting,
+                now,
+                time,
+                frame.size.width,
+                show_link,
+            )));
             panel.setAlphaValue(if reduce_motion { 1.0 } else { 0.0 });
             panel
         })
@@ -141,6 +258,7 @@ fn content(
     now: Timestamp,
     time: &NSDateFormatter,
     width: f64,
+    show_link: bool,
 ) -> Retained<NSView> {
     let fmt = |ts: Timestamp| {
         time.stringFromDate(&NSDate::dateWithTimeIntervalSince1970(ts as f64))
@@ -180,10 +298,24 @@ fn content(
         Retained::into_super(Retained::into_super(title)),
         Retained::into_super(Retained::into_super(label(mtm, &when, 30.0, true))),
     ];
-    if let Some(location) = &meeting.location {
+    // Le lien de la réunion, où qu'il soit dans l'invitation (URL, lieu ou notes) :
+    // celui que le bouton « Rejoindre » ouvre.
+    let link = meeting.video_link().filter(|_| show_link);
+    let location = match &link {
+        Some(link) => meeting.location_beside(link),
+        None => meeting.location.as_deref(),
+    };
+    if let Some(location) = location {
         let location = label(mtm, location, 22.0, false);
         location.setPreferredMaxLayoutWidth(max_text_width);
         items.push(Retained::into_super(Retained::into_super(location)));
+    }
+    if let Some(link) = link {
+        items.push(Retained::into_super(Retained::into_super(CopyLink::new(
+            mtm,
+            link.url,
+            max_text_width.min(MAX_LINK_WIDTH),
+        ))));
     }
     items.push(Retained::into_super(actions(mtm, meeting, now)));
 

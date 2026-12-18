@@ -34,6 +34,7 @@ install:
 run: bundle stop
 	open "target/release/$(NAME).app"
 
+
 # Met à jour nouveautes/README.md, l'historique illustré de toutes les apps.
 nouveautes:
 	./scripts/nouveautes.py

@@ -55,6 +55,7 @@ Règle d'or : si un élément existe dans AppKit, on l'utilise tel quel plutôt 
 
 - Fond en matériau système flou : `NSGlassEffectView` (Liquid Glass, macOS 26) si les bindings l'exposent, sinon `NSVisualEffectView` avec le matériau `.fullScreenUI`.
 - Contenu centré, typographie système (SF Pro) : titre de la réunion en très grand, puis heure et « commence dans 1 min », pastille à la couleur de l'agenda, lieu.
+- Lien de la réunion, celui que le bouton ouvre, affiché où qu'il soit dans l'invitation (URL, lieu ou notes), sur une ligne coupée au milieu s'il est long. Un clic le copie (pour le partager, ou l'ouvrir dans un autre navigateur), « Lien copié » le confirme et l'alerte reste ouverte. Le lieu n'est pas répété s'il n'est que ce lien. Se désactive dans Général → « Afficher le lien de la réunion, à copier d'un clic ».
 - Bouton principal « Rejoindre » rempli avec la couleur de l'agenda de la réunion : celle choisie dans NFM si l'utilisateur l'a personnalisée, sinon celle de l'app Calendrier (`EKCalendar.color`), pour savoir d'un coup d'œil de quel agenda elle vient. Texte et icône du bouton en noir ou en blanc selon la luminance de cette couleur (contraste ≥ 4,5:1). Boutons secondaires standards. Icônes SF Symbols (`video.fill`, `clock.arrow.circlepath`, `xmark`).
 - Clavier : ↩ Rejoindre, ⎋ Ignorer, R pour reporter de 1 min.
 - Animation d'apparition courte (fondu ~200 ms) ; aucune animation si « Réduire les animations » est actif.
@@ -120,6 +121,7 @@ NFM ne stocke presque rien : l'agenda reste la source de vérité, et rien ne qu
 | `skipDeclined` | booléen | vrai |
 | `soundName` | nom d'un son système ou utilisateur, ou vide | Glass |
 | `showCountdownInMenuBar` | booléen | vrai |
+| `showLinkInAlert` | booléen | vrai |
 
 Personnalisation par agenda : une clé `calendarOverrides`, dictionnaire indexé par identifiant d'agenda, avec les champs facultatifs `name`, `color`, `soundName` et `alertLeadMinutes`. Un champ absent signifie « hériter » de Calendrier ou de l'onglet Général ; « Rétablir » supprime l'entrée.
 

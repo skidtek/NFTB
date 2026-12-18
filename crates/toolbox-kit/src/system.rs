@@ -6,7 +6,7 @@ use block2::RcBlock;
 use objc2::Message;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
-use objc2_app_kit::NSWorkspace;
+use objc2_app_kit::{NSPasteboard, NSPasteboardTypeString, NSWorkspace};
 use objc2_foundation::{
     NSNotification, NSNotificationCenter, NSNotificationName, NSObjectProtocol, NSOperationQueue,
     NSString, NSURL,
@@ -75,6 +75,14 @@ pub fn open_url(url: &str) -> bool {
 pub fn open_path(path: &str) -> bool {
     let url = NSURL::fileURLWithPath(&NSString::from_str(path));
     NSWorkspace::sharedWorkspace().openURL(&url)
+}
+
+/// Remplace le contenu du presse-papiers par ce texte. Renvoie faux si macOS refuse.
+pub fn copy_text(text: &str) -> bool {
+    let pasteboard = NSPasteboard::generalPasteboard();
+    pasteboard.clearContents();
+    // SAFETY: type de presse-papiers fourni par AppKit.
+    unsafe { pasteboard.setString_forType(&NSString::from_str(text), NSPasteboardTypeString) }
 }
 
 /// Minuteur ponctuel sur la boucle principale, actif aussi pendant qu'un menu est

@@ -26,11 +26,12 @@ use toolbox_kit::settings_window::{AppIdentity, SettingsWindow, Tab};
 use toolbox_kit::sounds;
 use toolbox_kit::system::{self, Observer, Timer};
 use toolbox_kit::toolbox;
+use toolbox_kit::whats_new;
 
 use crate::alert::{self, AlertWindows};
 use crate::calendar::{Access, CalendarInfo, CalendarSource};
 use crate::settings_ui::{self, SettingsAction, SettingsTarget};
-use crate::{menu, prefs};
+use crate::{menu, news, prefs};
 
 const SYMBOL_OK: &str = "calendar.badge.clock";
 const SYMBOL_WARNING: &str = "calendar.badge.exclamationmark";
@@ -159,7 +160,10 @@ impl App {
         // Reprend un raccourci choisi dans OFA pendant que NFM était arrêté.
         let join = app.join_shortcut.start();
         prefs::save_join_shortcut(join.as_ref());
+        // L'accès à l'agenda a déjà été demandé : NFM a déjà servi sur ce Mac.
+        let existing_user = app.access.get() != Access::NotDetermined;
         app.start();
+        whats_new::show_after_update(mtm, news::NOTES, existing_user);
     }
 
     fn start(&self) {
@@ -298,6 +302,7 @@ impl App {
             now() as Timestamp,
             &self.time_format,
             sound.as_deref(),
+            self.settings.borrow().show_link_in_alert,
         );
         *self.shown.borrow_mut() = Some(Shown {
             meeting,
@@ -672,6 +677,7 @@ impl App {
                     SettingsAction::Toggle(key, on) => {
                         match key {
                             settings_ui::SHOW_ICON => settings.show_menu_bar_icon = on,
+                            settings_ui::SHOW_LINK => settings.show_link_in_alert = on,
                             settings_ui::SHOW_COUNTDOWN => settings.show_countdown_in_menu_bar = on,
                             settings_ui::SKIP_ALL_DAY => settings.skip_all_day = on,
                             settings_ui::SKIP_DECLINED => settings.skip_declined = on,

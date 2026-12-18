@@ -8,10 +8,21 @@ Tout ce qui a été ajouté, du plus récent au plus ancien.
 | --- | --- |
 | NCB — Never a Crowded Bar | [0.1.2](#ncb-v0.1.2) · [0.1.1](#ncb-v0.1.1) · [0.1.0](#ncb-v0.1.0) |
 | NFF — Never Forget a Frame | [0.3.1](#nff-v0.3.1) · [0.3.0](#nff-v0.3.0) · [0.2.0](#nff-v0.2.0) · [0.1.0](#nff-v0.1.0) |
-| NFM — Never Forget Meeting | [0.2.0](#nfm-v0.2.0) · [0.1.0](#nfm-v0.1.0) |
+| NFM — Never Forget Meeting | [0.3.0](#nfm-v0.3.0) · [0.2.0](#nfm-v0.2.0) · [0.1.0](#nfm-v0.1.0) |
 | NFP — Never Forget a Paste | [0.4.0](#nfp-v0.4.0) · [0.3.0](#nfp-v0.3.0) · [0.2.0](#nfp-v0.2.0) · [0.1.0](#nfp-v0.1.0) |
 | NLF — Never Lose Focus | [0.3.0](#nlf-v0.3.0) · [0.2.0](#nlf-v0.2.0) · [0.1.0](#nlf-v0.1.0) |
 | OFA — One For All | [0.5.0](#ofa-v0.5.0) · [0.4.1](#ofa-v0.4.1) · [0.4.0](#ofa-v0.4.0) · [0.3.1](#ofa-v0.3.1) · [0.3.0](#ofa-v0.3.0) · [0.2.2](#ofa-v0.2.2) · [0.2.1](#ofa-v0.2.1) · [0.2.0](#ofa-v0.2.0) · [0.1.1](#ofa-v0.1.1) · [0.1.0](#ofa-v0.1.0) |
+
+<!-- 2026-12-18 -->
+## 18 décembre 2026
+
+<a id="nfm-v0.3.0"></a>
+
+### NFM 0.3.0 : Copier le lien d'un clic
+
+Envie de partager le lien de la réunion, ou de l'ouvrir dans un autre navigateur que celui par défaut ? L'alerte l'affiche toujours : cliquez dessus, il est copié. Pour s'en passer : Réglages → Général → Afficher le lien de la réunion.
+
+![Alerte de réunion : sous le lien affiché, la mention « Lien copié »](../apps/nfm/nfm-macos/nouveautes/copier-lien.jpg)
 
 <!-- 2026-12-16 -->
 ## 16 décembre 2026
