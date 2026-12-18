@@ -73,6 +73,9 @@ for icon in "$SRC"/*.icns; do
   fi
 done
 
+# Licence de l'app et mentions des composants libres qu'elle contient.
+cp LICENSE LICENCES-TIERCES.txt "$APP/Contents/Resources/"
+
 ENTITLEMENTS=()
 for file in "$SRC"/*.entitlements; do
   if [ -f "$file" ]; then

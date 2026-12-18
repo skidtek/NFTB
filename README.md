@@ -116,4 +116,9 @@ make run APP=ofa        # construit et lance depuis target/
 
 ## Licence
 
-[MIT](LICENSE) © 2026 SKStudio
+[PolyForm Shield 1.0.0](LICENSE) © 2026 SKStudio. Le code est consultable, mais ce n'est pas une licence open source :
+
+- **Vous pouvez** utiliser les apps, y compris au travail, lire le code, le compiler, le modifier et le partager avec sa licence.
+- **Vous ne pouvez pas** en tirer un produit, même gratuit, qui concurrence ces apps ou les autres produits de SKStudio.
+
+Ce résumé ne remplace pas le texte de la licence. Les versions publiées sous licence MIT, jusqu'au 18 décembre 2026, le restent. Les composants libres utilisés gardent leur propre licence : [LICENCES-TIERCES.txt](LICENCES-TIERCES.txt).

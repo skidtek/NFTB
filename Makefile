@@ -13,7 +13,7 @@ PLIST := apps/$(APP)/$(APP)/Info.plist
 NAME = $(shell /usr/libexec/PlistBuddy -c "Print :CFBundleName" $(PLIST))
 EXECUTABLE = $(shell /usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" $(PLIST))
 
-.PHONY: bundle place install run stop check nouveautes clean
+.PHONY: bundle place install run stop check nouveautes licences clean
 
 bundle:
 	./scripts/bundle.sh $(APP)
@@ -39,12 +39,18 @@ run: bundle stop
 nouveautes:
 	./scripts/nouveautes.py
 
+# Met à jour LICENCES-TIERCES.txt, les mentions des composants libres (après un
+# changement de dépendance).
+licences:
+	./scripts/licences.py
+
 # Toutes les apps : page « Nouveautés » de chaque fonction nouvelle, dossier
-# d'installation respecté par les mises à jour, format, lints,
+# d'installation respecté par les mises à jour, licences des composants, format, lints,
 # tests des crates en Rust pur (*-core).
 check:
 	./scripts/check-news.sh
 	./scripts/test-install.sh
+	./scripts/licences.py --check
 	cargo fmt --all
 	cargo clippy --all-targets -- -D warnings
 	cargo test $(addprefix -p ,$(CORE_CRATES)) -p toolbox-kit

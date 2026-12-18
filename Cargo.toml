@@ -24,7 +24,7 @@ members = [
 
 [workspace.package]
 edition = "2024"
-license = "MIT"
+license = "LicenseRef-PolyForm-Shield-1.0.0"
 publish = false
 
 [workspace.dependencies]
