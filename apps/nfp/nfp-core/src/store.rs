@@ -449,6 +449,16 @@ impl Store {
         self.delete_where("id = ?1", item_id).map(|_| ())
     }
 
+    /// Oublie une copie que son coffre vient d'effacer, sauf si l'utilisateur l'a
+    /// nommée ou épinglée. Rend vrai si elle a été supprimée.
+    pub fn forget_unkept(&self, item_id: i64) -> Result<bool> {
+        self.delete_where(
+            "id = ?1 AND title IS NULL AND id NOT IN (SELECT item_id FROM pinboard_items)",
+            item_id,
+        )
+        .map(|deleted| deleted > 0)
+    }
+
     /// Purge de la rétention : supprime les éléments copiés pour la dernière fois
     /// avant `cutoff`, sauf ceux épinglés dans un tableau. Rend le nombre supprimé.
     pub fn purge_before(&self, cutoff: Timestamp) -> Result<usize> {
@@ -737,6 +747,25 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.dir);
         }
+    }
+
+    #[test]
+    fn a_cleared_copy_is_forgotten_unless_named_or_pinned() {
+        let mut t = temp_store("forget");
+        let mut ids = Vec::new();
+        for content in ["secret", "nommé", "épinglé"] {
+            match t.store.insert(&text(content), 1).unwrap() {
+                Inserted::New(id) | Inserted::Bumped(id) => ids.push(id),
+            }
+        }
+        t.store.set_title(ids[1], Some("À garder")).unwrap();
+        let board = t.store.create_pinboard("Tableau", "#F97316").unwrap();
+        t.store.pin(ids[2], board).unwrap();
+        assert!(t.store.forget_unkept(ids[0]).unwrap());
+        assert!(!t.store.forget_unkept(ids[1]).unwrap());
+        assert!(!t.store.forget_unkept(ids[2]).unwrap());
+        assert_eq!(t.store.count().unwrap(), 2);
+        assert!(t.store.search("secret", 10).unwrap().is_empty());
     }
 
     fn temp_store(name: &str) -> TempStore {

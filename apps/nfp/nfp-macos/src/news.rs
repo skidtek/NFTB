@@ -12,6 +12,13 @@ pub const NOTES: Notes = Notes {
     },
     features: &[
         Feature {
+            version: "0.5.0",
+            title: "Les mots de passe du navigateur",
+            text: "Les extensions Bitwarden ou 1Password copient sans prévenir. NFP ignore ce qui ressemble à un mot de passe, et oublie une copie que le coffre efface. Ce tri n'est pas parfait. À régler dans Réglages → Confidentialité → Mots de passe.",
+            image: include_bytes!("../nouveautes/mots-de-passe.jpg"),
+            image_label: "Réglages, Confidentialité : deux cases pour ignorer les mots de passe et oublier les copies effacées",
+        },
+        Feature {
             version: "0.3.0",
             title: "L'aperçu des liens",
             text: "Les liens copiés montrent le titre et l'image de leur page. NFP charge pour cela les pages des liens affichés, sauf celles qui semblent contenir un code secret. Pour s'en passer : Réglages → Confidentialité → Aperçu des liens.",

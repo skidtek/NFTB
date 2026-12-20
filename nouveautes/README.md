@@ -9,9 +9,20 @@ Tout ce qui a été ajouté, du plus récent au plus ancien.
 | NCB — Never a Crowded Bar | [0.1.2](#ncb-v0.1.2) · [0.1.1](#ncb-v0.1.1) · [0.1.0](#ncb-v0.1.0) |
 | NFF — Never Forget a Frame | [0.3.1](#nff-v0.3.1) · [0.3.0](#nff-v0.3.0) · [0.2.0](#nff-v0.2.0) · [0.1.0](#nff-v0.1.0) |
 | NFM — Never Forget Meeting | [0.3.0](#nfm-v0.3.0) · [0.2.0](#nfm-v0.2.0) · [0.1.0](#nfm-v0.1.0) |
-| NFP — Never Forget a Paste | [0.4.0](#nfp-v0.4.0) · [0.3.0](#nfp-v0.3.0) · [0.2.0](#nfp-v0.2.0) · [0.1.0](#nfp-v0.1.0) |
+| NFP — Never Forget a Paste | [0.5.0](#nfp-v0.5.0) · [0.4.0](#nfp-v0.4.0) · [0.3.0](#nfp-v0.3.0) · [0.2.0](#nfp-v0.2.0) · [0.1.0](#nfp-v0.1.0) |
 | NLF — Never Lose Focus | [0.3.0](#nlf-v0.3.0) · [0.2.0](#nlf-v0.2.0) · [0.1.0](#nlf-v0.1.0) |
 | OFA — One For All | [0.5.0](#ofa-v0.5.0) · [0.4.1](#ofa-v0.4.1) · [0.4.0](#ofa-v0.4.0) · [0.3.1](#ofa-v0.3.1) · [0.3.0](#ofa-v0.3.0) · [0.2.2](#ofa-v0.2.2) · [0.2.1](#ofa-v0.2.1) · [0.2.0](#ofa-v0.2.0) · [0.1.1](#ofa-v0.1.1) · [0.1.0](#ofa-v0.1.0) |
+
+<!-- 2026-12-20 -->
+## 20 décembre 2026
+
+<a id="nfp-v0.5.0"></a>
+
+### NFP 0.5.0 : Les mots de passe du navigateur
+
+Les extensions Bitwarden ou 1Password copient sans prévenir. NFP ignore ce qui ressemble à un mot de passe, et oublie une copie que le coffre efface. Ce tri n'est pas parfait. À régler dans Réglages → Confidentialité → Mots de passe.
+
+![Réglages, Confidentialité : deux cases pour ignorer les mots de passe et oublier les copies effacées](../apps/nfp/nfp-macos/nouveautes/mots-de-passe.jpg)
 
 <!-- 2026-12-18 -->
 ## 18 décembre 2026

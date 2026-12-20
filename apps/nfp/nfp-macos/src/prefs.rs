@@ -77,6 +77,8 @@ const HIDE_FROM_SHARING: &str = "hideFromScreenSharing";
 const SOUND_ON_COPY: &str = "soundOnCopy";
 const PANEL_BACKGROUND: &str = "panelBackground";
 const LINK_PREVIEWS: &str = "linkPreviews";
+const IGNORE_PASSWORDS: &str = "ignorePasswords";
+const FORGET_CLEARED: &str = "forgetClearedCopies";
 const SPACE_PREVIEWS: &str = "spaceOpensQuickLook";
 /// Fin de la pause en cours (secondes depuis 1970), 0 : jusqu'à reprise.
 const PAUSED_UNTIL: &str = "pausedUntil";
@@ -160,6 +162,24 @@ pub fn set_link_previews(on: bool) {
     set_bool(LINK_PREVIEWS, on);
 }
 
+/// Ignorer les textes qui ont l'allure d'un mot de passe (défaut).
+pub fn ignore_passwords() -> bool {
+    bool_or(IGNORE_PASSWORDS, true)
+}
+
+pub fn set_ignore_passwords(on: bool) {
+    set_bool(IGNORE_PASSWORDS, on);
+}
+
+/// Oublier une copie que son coffre efface du presse-papiers (défaut).
+pub fn forget_cleared() -> bool {
+    bool_or(FORGET_CLEARED, true)
+}
+
+pub fn set_forget_cleared(on: bool) {
+    set_bool(FORGET_CLEARED, on);
+}
+
 /// Son joué à chaque copie enregistrée ; `None` : aucun (défaut).
 pub fn sound_on_copy() -> Option<String> {
     string(SOUND_ON_COPY).filter(|s| !s.is_empty())
@@ -200,5 +220,6 @@ pub fn policy(paused: bool) -> Policy {
         excluded_apps: excluded_apps().into_iter().collect(),
         max_item_bytes: max_item_mb() as usize * 1024 * 1024,
         paused,
+        ignore_passwords: ignore_passwords(),
     }
 }

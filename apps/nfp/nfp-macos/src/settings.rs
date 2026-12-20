@@ -60,6 +60,8 @@ pub struct SettingsState {
     pub poll_ms: i64,
     pub hide_from_sharing: bool,
     pub link_previews: bool,
+    pub ignore_passwords: bool,
+    pub forget_cleared: bool,
     /// Tableaux et nombre d'éléments de chacun.
     pub boards: Vec<(Pinboard, i64)>,
 }
@@ -270,6 +272,18 @@ define_class!(
         fn link_previews_changed(&self, sender: &NSButton) {
             let on = is_on(sender);
             app::with(|a| a.set_link_previews(on));
+        }
+
+        #[unsafe(method(ignorePasswordsChanged:))]
+        fn ignore_passwords_changed(&self, sender: &NSButton) {
+            let on = is_on(sender);
+            app::with(|a| a.set_ignore_passwords(on));
+        }
+
+        #[unsafe(method(forgetClearedChanged:))]
+        fn forget_cleared_changed(&self, sender: &NSButton) {
+            let on = is_on(sender);
+            app::with(|a| a.set_forget_cleared(on));
         }
 
         #[unsafe(method(clearHistory:))]
@@ -947,6 +961,26 @@ fn privacy(
         LIST_SIZE.width,
     );
 
+    let passwords = checkbox(
+        mtm,
+        "Ignorer ce qui ressemble à un mot de passe",
+        state.ignore_passwords,
+        target,
+        sel!(ignorePasswordsChanged:),
+    );
+    let cleared = checkbox(
+        mtm,
+        "Oublier une copie que son coffre efface",
+        state.forget_cleared,
+        target,
+        sel!(forgetClearedChanged:),
+    );
+    let passwords_note = note(
+        mtm,
+        "Pour les extensions de navigateur (Bitwarden, 1Password…), qui ne signalent pas leurs copies. Ce tri ne peut pas être parfait : une clé ou un identifiant peut être ignoré, et un mot de passe fait de mots courants peut rester. Les éléments nommés ou épinglés ne sont jamais oubliés.",
+        LIST_SIZE.width,
+    );
+
     let sizes: Vec<String> = MAX_ITEM_CHOICES
         .iter()
         .map(|mb| format!("{mb} Mo"))
@@ -1004,6 +1038,10 @@ fn privacy(
             [
                 label(mtm, "Ignorer les copies de :"),
                 column(mtm, &[&list, &row(mtm, &[&add, &reset]), &excluded_note]),
+            ],
+            [
+                label(mtm, "Mots de passe :"),
+                column(mtm, &[&passwords, &cleared, &passwords_note]),
             ],
             [label(mtm, "Taille maximale :"), as_view(&size)],
             [label(mtm, "Surveillance :"), as_view(&poll)],

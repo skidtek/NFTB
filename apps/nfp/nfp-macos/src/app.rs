@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use nfp_core::capture::{file_url_to_path, uti};
 use nfp_core::{
-    BUNDLE_ID, BarLayout, Inserted, ItemSummary, Kind, LinkPreview, PINBOARD_COLORS,
+    BUNDLE_ID, BarLayout, Inserted, ItemSummary, Kind, LastCopy, LinkPreview, PINBOARD_COLORS,
     PanelBackground, PauseFor, Policy, Retention, Store,
 };
 use objc2::MainThreadMarker;
@@ -138,6 +138,8 @@ pub struct App {
     icon: MenuBarIcon,
     store: RefCell<Option<Store>>,
     watcher: Watcher,
+    /// Dernière copie enregistrée, tant qu'elle occupe le presse-papiers.
+    last_copy: Cell<LastCopy>,
     policy: RefCell<Policy>,
     poll_timer: RefCell<Option<Timer>>,
     history: HistoryPanel,
@@ -188,6 +190,7 @@ impl App {
             icon,
             store: RefCell::new(store),
             watcher: Watcher::new(),
+            last_copy: Cell::default(),
             policy: RefCell::new(prefs::policy(pause.is_some())),
             poll_timer: RefCell::default(),
             history: HistoryPanel::new(mtm, preview::clean),
@@ -360,6 +363,8 @@ impl App {
             poll_ms: prefs::poll_interval_ms(),
             hide_from_sharing: prefs::hide_from_sharing(),
             link_previews: prefs::link_previews(),
+            ignore_passwords: prefs::ignore_passwords(),
+            forget_cleared: prefs::forget_cleared(),
             boards,
         }
     }
@@ -556,6 +561,32 @@ impl App {
         tracing::info!(actif = on, "aperçu des liens");
     }
 
+    pub fn set_ignore_passwords(&self, on: bool) {
+        prefs::set_ignore_passwords(on);
+        self.policy.borrow_mut().ignore_passwords = on;
+        tracing::info!(actif = on, "ignorer les mots de passe");
+    }
+
+    pub fn set_forget_cleared(&self, on: bool) {
+        prefs::set_forget_cleared(on);
+        tracing::info!(actif = on, "oublier les copies effacées");
+    }
+
+    /// Le presse-papiers vient d'être vidé : la copie qu'il contenait était sans
+    /// doute un mot de passe, on l'oublie.
+    fn forget_cleared_copy(&self) {
+        let id = self.last_copy.take().cleared(now());
+        let Some(id) = id.filter(|_| prefs::forget_cleared()) else {
+            return;
+        };
+        if self.with_store(|s| s.forget_unkept(id)) == Some(true) {
+            tracing::info!(id, "copie effacée par son app : oubliée");
+            if self.history.is_visible() {
+                self.refresh_history();
+            }
+        }
+    }
+
     pub fn set_hide_from_sharing(&self, hidden: bool) {
         prefs::set_hide_from_sharing(hidden);
         self.history.set_hidden_from_screen_sharing(hidden);
@@ -740,15 +771,23 @@ impl App {
             Poll::Unchanged => return,
             Poll::Skipped(reason) => {
                 tracing::info!(?reason, "copie ignorée");
+                self.last_copy.take();
+                return;
+            }
+            Poll::Cleared => {
+                self.forget_cleared_copy();
                 return;
             }
             Poll::Captured(capture) => capture,
         };
+        self.last_copy.take();
         let mut store = self.store.borrow_mut();
         let Some(store) = store.as_mut() else { return };
         // Jamais de contenu dans les logs : identifiant, type et taille seulement.
         match store.insert(&capture, now()) {
             Ok(inserted) => {
+                let (Inserted::New(id) | Inserted::Bumped(id)) = inserted;
+                self.last_copy.set(LastCopy::of(id, &capture, now()));
                 tracing::info!(
                     ?inserted,
                     kind = capture.kind().code(),
@@ -1197,6 +1236,7 @@ impl App {
             };
             let change = pasteboard::write(to_write);
             self.watcher.note_own_change(change);
+            self.last_copy.take();
             if let Err(error) = store.touch(id, now()) {
                 tracing::warn!(%error, id, "élément non remonté en tête");
             }

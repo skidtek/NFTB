@@ -20,6 +20,8 @@ pub enum Poll {
     Captured(Capture),
     /// Une copie volontairement ignorée.
     Skipped(Skip),
+    /// Le presse-papiers a été vidé, comme le font les coffres après un délai.
+    Cleared,
 }
 
 /// Nombre de passages pendant lesquels on attend qu'une copie annoncée fournisse
@@ -48,14 +50,15 @@ impl Watcher {
     /// Une copie s'écrit en plusieurs temps : `clearContents` incrémente
     /// changeCount, puis l'app annonce ses types, puis fournit les données (parfois
     /// seulement à la demande). Lue trop tôt, elle paraît vide : on ne retient pas
-    /// ce changeCount et on relit aux passages suivants, dans une limite de temps.
-    fn retry_later(&self, change: isize) -> Poll {
+    /// ce changeCount et on relit aux passages suivants, dans une limite de temps ;
+    /// passé celle-ci, on rend `outcome`.
+    fn retry_later(&self, change: isize, outcome: Poll) -> Poll {
         let (pending, tries) = self.pending.get();
         let tries = if pending == change { tries + 1 } else { 1 };
         self.pending.set((change, tries));
         if tries >= MAX_RETRIES {
             self.last_change.set(change);
-            return Poll::Skipped(Skip::Empty);
+            return outcome;
         }
         Poll::Unchanged
     }
@@ -81,7 +84,7 @@ impl Watcher {
             .map(|types| types.iter().map(|t| t.to_string()).collect())
             .unwrap_or_default();
         if types.is_empty() {
-            return self.retry_later(change);
+            return self.retry_later(change, Poll::Cleared);
         }
         let source = frontmost_app();
         if let Some(skip) = policy.check_before_reading(
@@ -117,11 +120,23 @@ impl Watcher {
             }
         }
         // Types annoncés mais aucune donnée encore fournie : copie en cours d'écriture.
+        let capture = Capture { formats, source };
         if total == 0 {
-            return self.retry_later(change);
+            let outcome = if capture.is_cleared() {
+                Poll::Cleared
+            } else {
+                Poll::Skipped(Skip::Empty)
+            };
+            return self.retry_later(change, outcome);
         }
         self.last_change.set(change);
-        Poll::Captured(Capture { formats, source })
+        if capture.is_cleared() {
+            return Poll::Cleared;
+        }
+        if let Some(skip) = policy.check_content(&capture) {
+            return Poll::Skipped(skip);
+        }
+        Poll::Captured(capture)
     }
 }
 

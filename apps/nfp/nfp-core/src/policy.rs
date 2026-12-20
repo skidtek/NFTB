@@ -2,6 +2,8 @@
 
 use std::collections::HashSet;
 
+use crate::capture::Capture;
+
 /// Types posés par les gestionnaires de mots de passe et les apps qui copient en
 /// interne, selon la convention nspasteboard.org.
 pub const MARKER_TYPES: [&str; 3] = [
@@ -32,6 +34,8 @@ pub enum Skip {
     ExcludedApp,
     TooLarge,
     Empty,
+    /// Allure de mot de passe, copié sans marqueur (extension de navigateur).
+    LooksLikePassword,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +43,8 @@ pub struct Policy {
     pub excluded_apps: HashSet<String>,
     pub max_item_bytes: usize,
     pub paused: bool,
+    /// Ignorer les textes qui ont l'allure d'un mot de passe.
+    pub ignore_passwords: bool,
 }
 
 impl Default for Policy {
@@ -50,6 +56,7 @@ impl Default for Policy {
                 .collect(),
             max_item_bytes: DEFAULT_MAX_ITEM_MB * 1024 * 1024,
             paused: false,
+            ignore_passwords: true,
         }
     }
 }
@@ -88,11 +95,17 @@ impl Policy {
             _ => None,
         }
     }
+
+    /// Vérifie le contenu lu, avant toute écriture.
+    pub fn check_content(&self, capture: &Capture) -> Option<Skip> {
+        (self.ignore_passwords && capture.looks_like_password()).then_some(Skip::LooksLikePassword)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::capture::tests::text;
 
     const TEXT: &str = "public.utf8-plain-text";
 
@@ -115,6 +128,19 @@ mod tests {
             None
         );
         assert_eq!(p.check_before_reading([TEXT], None), None);
+    }
+
+    #[test]
+    fn unmarked_passwords_follow_the_setting() {
+        let copy = text("x7KpQ2mWz9RtLa");
+        let on = Policy::default();
+        assert_eq!(on.check_content(&copy), Some(Skip::LooksLikePassword));
+        assert_eq!(on.check_content(&text("bonjour")), None);
+        let off = Policy {
+            ignore_passwords: false,
+            ..on
+        };
+        assert_eq!(off.check_content(&copy), None);
     }
 
     #[test]
