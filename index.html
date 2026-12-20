@@ -79,6 +79,7 @@ kbd { font: inherit; font-weight: 600; white-space: nowrap; }
 #nlf .cote { display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 5fr); gap: 56px; align-items: center; }
 #nlf .details { grid-template-columns: 1fr; margin: 0; }
 #nlf .ecran { box-shadow: 0 30px 70px -20px #000a; }
+#ofa { overflow-x: clip; }
 #ncb .cote { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 32px 48px; align-items: center; }
 #ncb .details { grid-template-columns: 1fr; margin: 0; }
 #ncb .fenetre { width: min(100%, 620px); }
@@ -102,6 +103,11 @@ kbd { font: inherit; font-weight: 600; white-space: nowrap; }
 .etapes p, .prive p { color: #dcd7ee; margin-top: 6px; font-size: 1.05rem; }
 .prive { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr); gap: 24px 48px; margin-top: 96px; }
 .prive p + p { margin-top: 16px; }
+/* Couleurs choisies par l'utilisateur ; texte gras de 19 px : contraste 3,9:1, au-dessus du seuil de 3:1 des grands textes. */
+.cafe { display: inline-flex; align-items: center; gap: 10px; margin-top: 22px; background: #d65a3a; color: #fff; text-decoration: none; font-weight: 700; font-size: 1.2rem; padding: 12px 24px; border-radius: 999px; }
+.cafe:hover { background: #c24c2e; }
+.cafe svg { width: 24px; height: 24px; flex: none; }
+:focus-visible { outline: 3px solid #ffb470; outline-offset: 3px; }
 footer { background: var(--minuit); color: #cfc9e6; padding-block: 8px 56px; font-size: 1rem; }
 footer .cadre { display: flex; flex-wrap: wrap; gap: 10px 32px; }
 footer span { margin-right: auto; }
@@ -188,7 +194,7 @@ footer span { margin-right: auto; }
     <div class="details">
       <div><h3>Tout au clavier</h3><p>Tapez quelques lettres pour chercher, puis <kbd>⌘1</kbd> à <kbd>⌘9</kbd> pour coller sans toucher la souris.</p></div>
       <div><h3>Vos textes préférés à portée</h3><p>Rangez les réponses types et les adresses dans des tableaux : elles y restent.</p></div>
-      <div><h3>Des secrets bien gardés</h3><p>L’historique reste sur votre Mac. Excluez des apps, ou mettez la copie en pause.</p></div>
+      <div><h3>Vos mots de passe, oubliés</h3><p>Copiés d’une extension de navigateur ou d’un simple fichier texte, la plupart sont reconnus et ne sont pas gardés. Une option, activée d’office. Et l’historique ne quitte pas votre Mac.</p></div>
     </div>
   </div>
   <svg class="vague" viewBox="0 0 1512 120" preserveAspectRatio="none" aria-hidden="true"><path fill="#f58a48" d="M0 40C260 100 480 0 780 50S1300 110 1512 40V120H0Z"/></svg>
@@ -285,7 +291,7 @@ footer span { margin-right: auto; }
     <!-- Liens à mettre à jour à chaque nouvelle version. -->
     <ul class="choix">
       <li><a href="https://github.com/skidtek/NFTB/releases/download/nfm-v0.3.0/NFM-0.3.0.zip"><img src="web/icone-nfm.webp" width="256" height="256" alt=""><div><b>NFM</b><span>Alerte avant les réunions</span></div><span class="tele">Télécharger</span></a></li>
-      <li><a href="https://github.com/skidtek/NFTB/releases/download/nfp-v0.4.0/NFP-0.4.0.zip"><img src="web/icone-nfp.webp" width="256" height="256" alt=""><div><b>NFP</b><span>Historique du presse-papiers</span></div><span class="tele">Télécharger</span></a></li>
+      <li><a href="https://github.com/skidtek/NFTB/releases/download/nfp-v0.5.0/NFP-0.5.0.zip"><img src="web/icone-nfp.webp" width="256" height="256" alt=""><div><b>NFP</b><span>Historique du presse-papiers</span></div><span class="tele">Télécharger</span></a></li>
       <li><a href="https://github.com/skidtek/NFTB/releases/download/nff-v0.3.1/NFF-0.3.1.zip"><img src="web/icone-nff.webp" width="256" height="256" alt=""><div><b>NFF</b><span>Captures annotées, couleurs, mesures</span></div><span class="tele">Télécharger</span></a></li>
       <li><a href="https://github.com/skidtek/NFTB/releases/download/nlf-v0.3.0/NLF-0.3.0.zip"><img src="web/icone-nlf.webp" width="256" height="256" alt=""><div><b>NLF</b><span>Minuteur de concentration</span></div><span class="tele">Télécharger</span></a></li>
       <li><a href="https://github.com/skidtek/NFTB/releases/download/ncb-v0.1.2/NCB-0.1.2.zip"><img src="web/icone-ncb.webp" width="256" height="256" alt=""><div><b>NCB</b><span>Barre des menus, en chantier</span></div><span class="tele">Télécharger</span></a></li>
@@ -305,6 +311,13 @@ footer span { margin-right: auto; }
         <p>Deux fonctions vont sur Internet, et les deux se désactivent : NFP charge les pages des liens copiés pour en montrer l’aperçu, et OFA peut lire la liste des versions sur GitHub, si vous l’activez.</p>
       </div>
     </div>
+    <div class="prive">
+      <h2>Un café pour la suite</h2>
+      <div>
+        <p>Les apps sont gratuites, sans publicité. Si l’une d’elles vous rend service, vous pouvez offrir un café à SKStudio : c’est ce qui fait avancer les prochaines.</p>
+        <a class="cafe" href="https://www.buymeacoffee.com/navchr" rel="noopener"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5Z"/><path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17"/><path d="M8 2.5c-.6.8-.6 1.7 0 2.5M12 2.5c-.6.8-.6 1.7 0 2.5"/></svg>Offrir un café</a>
+      </div>
+    </div>
   </div>
 </section>
 </main>
@@ -314,6 +327,7 @@ footer span { margin-right: auto; }
   <a href="https://github.com/skidtek/NFTB">Code source</a>
   <a href="https://github.com/skidtek/NFTB/blob/main/LICENSE">Licence</a>
   <a href="https://github.com/skidtek/NFTB/issues">Signaler un problème</a>
+  <a href="https://www.buymeacoffee.com/navchr" rel="noopener">Offrir un café</a>
 </div></footer>
 </body>
 </html>
