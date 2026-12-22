@@ -4,11 +4,11 @@ La boîte à outils de SKStudio : des petites apps macOS natives, écrites en Ru
 
 | App | Ce qu'elle fait | Version | Télécharger |
 | --- | --- | --- | --- |
-| [OFA — One For All](apps/ofa) | Le lanceur : retrouve, pilote et met à jour les outils de la boîte. | 0.5.0 | [OFA.app](https://github.com/skidtek/NFTB/releases/download/ofa-v0.5.0/OFA-0.5.0.zip) |
-| [NFM — Never Forget Meeting](apps/nfm) | Alerte plein écran avant chaque réunion de votre agenda, avec « Rejoindre » en un clic. | 0.3.0 | [NFM.app](https://github.com/skidtek/NFTB/releases/download/nfm-v0.3.0/NFM-0.3.0.zip) |
-| [NFP — Never Forget a Paste](apps/nfp) | Historique du presse-papiers : retrouver au clavier et recoller tout ce qui a été copié. | 0.5.0 | [NFP.app](https://github.com/skidtek/NFTB/releases/download/nfp-v0.5.0/NFP-0.5.0.zip) |
-| [NFF — Never Forget a Frame](apps/nff) | Captures d'écran, annotation, pipette à couleurs et règle à pixels. | 0.3.1 | [NFF.app](https://github.com/skidtek/NFTB/releases/download/nff-v0.3.1/NFF-0.3.1.zip) |
-| [NCB — Never a Crowded Bar](apps/ncb) | Une barre des menus jamais encombrée : les icônes utiles visibles, les autres rangées. | 0.1.2 | [NCB.app](https://github.com/skidtek/NFTB/releases/download/ncb-v0.1.2/NCB-0.1.2.zip) |
+| [OFA — One For All](apps/ofa) | Le lanceur : retrouve, pilote et met à jour les outils de la boîte. | 0.6.0 | [OFA.app](https://github.com/skidtek/NFTB/releases/download/ofa-v0.6.0/OFA-0.6.0.zip) |
+| [NFM — Never Forget Meeting](apps/nfm) | Alerte plein écran avant chaque réunion de votre agenda, avec « Rejoindre » en un clic. | 0.4.0 | [NFM.app](https://github.com/skidtek/NFTB/releases/download/nfm-v0.4.0/NFM-0.4.0.zip) |
+| [NFP — Never Forget a Paste](apps/nfp) | Historique du presse-papiers : retrouver au clavier et recoller tout ce qui a été copié. | 0.6.0 | [NFP.app](https://github.com/skidtek/NFTB/releases/download/nfp-v0.6.0/NFP-0.6.0.zip) |
+| [NFF — Never Forget a Frame](apps/nff) | Captures d'écran, annotation, pipette à couleurs et règle à pixels. | 0.4.0 | [NFF.app](https://github.com/skidtek/NFTB/releases/download/nff-v0.4.0/NFF-0.4.0.zip) |
+| [NCB — Never a Crowded Bar](apps/ncb) | Une barre des menus jamais encombrée : les icônes utiles visibles, les autres rangées. | 0.2.0 | [NCB.app](https://github.com/skidtek/NFTB/releases/download/ncb-v0.2.0/NCB-0.2.0.zip) |
 | [NLF — Never Lose Focus](apps/nlf) | Un minuteur de focus dans la barre des menus, où chaque session donne un fruit. | 0.3.0 | [NLF.app](https://github.com/skidtek/NFTB/releases/download/nlf-v0.3.0/NLF-0.3.0.zip) |
 
 D'autres outils arrivent : ils seront ajoutés ici au fil de leur publication.

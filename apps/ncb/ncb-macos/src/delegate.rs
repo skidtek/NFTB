@@ -7,6 +7,7 @@ use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{NSApplication, NSApplicationDelegate, NSMenu, NSMenuDelegate};
 use objc2_foundation::{NSArray, NSNotification, NSObjectProtocol, NSURL};
 use toolbox_kit::main_menu;
+use toolbox_kit::whats_new;
 
 use crate::app::{self, App};
 
@@ -29,7 +30,10 @@ define_class!(
             main_menu::install(mtm, APP_NAME);
             let menu = NSMenu::new(mtm);
             menu.setDelegate(Some(ProtocolObject::from_ref(self)));
+            let existing_user = whats_new::has_preferences();
             App::install(mtm, menu);
+            // Déjà servi sur ce Mac : c'est une mise à jour, pas une installation.
+            whats_new::show_after_update(mtm, crate::news::NOTES, existing_user);
             tracing::info!("icône de barre des menus prête");
         }
 
@@ -67,6 +71,11 @@ define_class!(
         #[unsafe(method(openSettings:))]
         fn open_settings(&self, _sender: Option<&AnyObject>) {
             app::with(App::open_settings);
+        }
+
+        #[unsafe(method(openWhatsNew:))]
+        fn open_whats_new(&self, _sender: Option<&AnyObject>) {
+            toolbox_kit::whats_new::show(self.mtm(), crate::news::NOTES);
         }
 
         #[unsafe(method(refreshInventory:))]

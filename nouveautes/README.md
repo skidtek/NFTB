@@ -6,12 +6,55 @@ Tout ce qui a été ajouté, du plus récent au plus ancien.
 
 | App | Versions |
 | --- | --- |
-| NCB — Never a Crowded Bar | [0.1.2](#ncb-v0.1.2) · [0.1.1](#ncb-v0.1.1) · [0.1.0](#ncb-v0.1.0) |
-| NFF — Never Forget a Frame | [0.3.1](#nff-v0.3.1) · [0.3.0](#nff-v0.3.0) · [0.2.0](#nff-v0.2.0) · [0.1.0](#nff-v0.1.0) |
-| NFM — Never Forget Meeting | [0.3.0](#nfm-v0.3.0) · [0.2.0](#nfm-v0.2.0) · [0.1.0](#nfm-v0.1.0) |
-| NFP — Never Forget a Paste | [0.5.0](#nfp-v0.5.0) · [0.4.0](#nfp-v0.4.0) · [0.3.0](#nfp-v0.3.0) · [0.2.0](#nfp-v0.2.0) · [0.1.0](#nfp-v0.1.0) |
+| NCB — Never a Crowded Bar | [0.2.0](#ncb-v0.2.0) · [0.1.2](#ncb-v0.1.2) · [0.1.1](#ncb-v0.1.1) · [0.1.0](#ncb-v0.1.0) |
+| NFF — Never Forget a Frame | [0.4.0](#nff-v0.4.0) · [0.3.1](#nff-v0.3.1) · [0.3.0](#nff-v0.3.0) · [0.2.0](#nff-v0.2.0) · [0.1.0](#nff-v0.1.0) |
+| NFM — Never Forget Meeting | [0.4.0](#nfm-v0.4.0) · [0.3.0](#nfm-v0.3.0) · [0.2.0](#nfm-v0.2.0) · [0.1.0](#nfm-v0.1.0) |
+| NFP — Never Forget a Paste | [0.6.0](#nfp-v0.6.0) · [0.5.0](#nfp-v0.5.0) · [0.4.0](#nfp-v0.4.0) · [0.3.0](#nfp-v0.3.0) · [0.2.0](#nfp-v0.2.0) · [0.1.0](#nfp-v0.1.0) |
 | NLF — Never Lose Focus | [0.3.0](#nlf-v0.3.0) · [0.2.0](#nlf-v0.2.0) · [0.1.0](#nlf-v0.1.0) |
-| OFA — One For All | [0.5.0](#ofa-v0.5.0) · [0.4.1](#ofa-v0.4.1) · [0.4.0](#ofa-v0.4.0) · [0.3.1](#ofa-v0.3.1) · [0.3.0](#ofa-v0.3.0) · [0.2.2](#ofa-v0.2.2) · [0.2.1](#ofa-v0.2.1) · [0.2.0](#ofa-v0.2.0) · [0.1.1](#ofa-v0.1.1) · [0.1.0](#ofa-v0.1.0) |
+| OFA — One For All | [0.6.0](#ofa-v0.6.0) · [0.5.0](#ofa-v0.5.0) · [0.4.1](#ofa-v0.4.1) · [0.4.0](#ofa-v0.4.0) · [0.3.1](#ofa-v0.3.1) · [0.3.0](#ofa-v0.3.0) · [0.2.2](#ofa-v0.2.2) · [0.2.1](#ofa-v0.2.1) · [0.2.0](#ofa-v0.2.0) · [0.1.1](#ofa-v0.1.1) · [0.1.0](#ofa-v0.1.0) |
+
+<!-- 2026-12-22 -->
+## 22 décembre 2026
+
+<a id="ncb-v0.2.0"></a>
+
+### NCB 0.2.0 : Un problème ? NCB s'explique
+
+Réglages → Général → Diagnostic : copiez un résumé à joindre à votre message, ou gardez un journal détaillé. Dans le Terminal, l'option --help dit le reste. Rien n'est envoyé, et rien de personnel n'y figure.
+
+![Ligne Diagnostic des Réglages : la case Journal détaillé, les boutons Copier le diagnostic et Afficher le journal](../apps/ncb/ncb-macos/nouveautes/diagnostic.jpg)
+
+<a id="nff-v0.4.0"></a>
+
+### NFF 0.4.0 : Un problème ? NFF s'explique
+
+Réglages → Général → Diagnostic : copiez un résumé à joindre à votre message, ou gardez un journal détaillé. Rien n'est envoyé, et rien de personnel n'y figure. Corrigé aussi : une fenêtre capturée avec son ombre était floue.
+
+![Ligne Diagnostic des Réglages : la case Journal détaillé, les boutons Copier le diagnostic et Afficher le journal](../apps/nff/nff-macos/nouveautes/diagnostic.jpg)
+
+<a id="nfm-v0.4.0"></a>
+
+### NFM 0.4.0 : Un problème ? NFM s'explique
+
+Réglages → Général → Diagnostic : copiez un résumé à joindre à votre message, ou gardez un journal détaillé. Dans le Terminal, l'option --help dit le reste. Rien n'est envoyé, et rien de personnel n'y figure.
+
+![Ligne Diagnostic des Réglages : la case Journal détaillé, les boutons Copier le diagnostic et Afficher le journal](../apps/nfm/nfm-macos/nouveautes/diagnostic.jpg)
+
+<a id="nfp-v0.6.0"></a>
+
+### NFP 0.6.0 : Un problème ? NFP s'explique
+
+Réglages → Général → Diagnostic : copiez un résumé à joindre à votre message, ou gardez un journal détaillé. Dans le Terminal, l'option --help dit le reste. Rien n'est envoyé, et rien de personnel n'y figure.
+
+![Ligne Diagnostic des Réglages : la case Journal détaillé, les boutons Copier le diagnostic et Afficher le journal](../apps/nfp/nfp-macos/nouveautes/diagnostic.jpg)
+
+<a id="ofa-v0.6.0"></a>
+
+### OFA 0.6.0 : Un problème ? OFA s'explique
+
+Réglages → Général → Diagnostic : copiez un résumé à joindre à votre message, ou gardez un journal détaillé. Dans le Terminal, l'option --help dit le reste. Rien n'est envoyé, et rien de personnel n'y figure.
+
+![Ligne Diagnostic des Réglages : la case Journal détaillé, les boutons Copier le diagnostic et Afficher le journal](../apps/ofa/ofa-macos/nouveautes/diagnostic.jpg)
 
 <!-- 2026-12-20 -->
 ## 20 décembre 2026

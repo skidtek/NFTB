@@ -199,11 +199,9 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "ncb"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "ncb-macos",
- "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -227,11 +225,9 @@ dependencies = [
 
 [[package]]
 name = "nff"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "nff-macos",
- "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -262,11 +258,9 @@ dependencies = [
 
 [[package]]
 name = "nfm"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "nfm-macos",
- "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -293,11 +287,9 @@ dependencies = [
 
 [[package]]
 name = "nfp"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "nfp-macos",
- "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -607,11 +599,9 @@ dependencies = [
 
 [[package]]
 name = "ofa"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "ofa-macos",
- "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -876,6 +866,7 @@ dependencies = [
  "objc2-quick-look-ui",
  "objc2-service-management",
  "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

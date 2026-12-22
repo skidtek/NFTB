@@ -7,7 +7,7 @@ use objc2::runtime::{NSObject, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
     NSAccessibility, NSButton, NSColor, NSControl, NSControlStateValueOff, NSControlStateValueOn,
-    NSFont, NSGridCell, NSGridCellPlacement, NSGridView, NSImage, NSImageView, NSLayoutAttribute,
+    NSFont, NSGridCellPlacement, NSGridView, NSImage, NSImageView, NSLayoutAttribute,
     NSRunningApplication, NSSegmentedControl, NSStackView, NSTextField,
     NSUserInterfaceLayoutOrientation, NSView,
 };
@@ -243,10 +243,6 @@ fn padded(mtm: MainThreadMarker, view: &NSView) -> Retained<NSView> {
     container
 }
 
-fn empty(mtm: MainThreadMarker) -> Retained<NSView> {
-    NSGridCell::emptyContentView(mtm)
-}
-
 // --- Onglets ------------------------------------------------------------------------
 
 fn general(
@@ -311,7 +307,14 @@ fn general(
                 label(mtm, "Démarrage :"),
                 Retained::into_super(Retained::into_super(login)),
             ],
-            [empty(mtm), empty(mtm)],
+            [
+                label(mtm, "Nouveautés :"),
+                toolbox_kit::whats_new::control(mtm, crate::news::NOTES),
+            ],
+            [
+                label(mtm, "Diagnostic :"),
+                toolbox_kit::diagnostic::control(mtm),
+            ],
         ],
     )
 }

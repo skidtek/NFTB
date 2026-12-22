@@ -57,6 +57,12 @@ pub fn fill(mtm: MainThreadMarker, menu: &NSMenu, trusted: bool, icons: Option<&
         ));
     }
     menu.addItem(&separator(mtm));
+    menu.addItem(&menu_item(
+        mtm,
+        "Nouveautés de NCB…",
+        Some(sel!(openWhatsNew:)),
+        "",
+    ));
     menu.addItem(&menu_item(mtm, "Réglages…", Some(sel!(openSettings:)), ","));
     menu.addItem(&menu_item(
         mtm,

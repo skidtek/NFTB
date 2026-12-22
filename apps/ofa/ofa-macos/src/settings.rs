@@ -609,6 +609,10 @@ fn general(
                 label(mtm, "Nouveautés :"),
                 whats_new::control(mtm, crate::news::NOTES),
             ],
+            [
+                label(mtm, "Diagnostic :"),
+                toolbox_kit::diagnostic::control(mtm),
+            ],
         ],
     )
 }

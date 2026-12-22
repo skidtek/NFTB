@@ -284,7 +284,8 @@ impl Drop for HotKey {
     fn drop(&mut self) {
         // SAFETY: référence rendue par RegisterEventHotKey, libérée une seule fois.
         unsafe { UnregisterEventHotKey(self.reference) };
-        ACTIONS.with(|a| a.borrow_mut().retain(|(i, _)| *i != self.id));
+        // En quittant, le registre peut déjà être détruit : il n'y a plus rien à retirer.
+        let _ = ACTIONS.try_with(|a| a.borrow_mut().retain(|(i, _)| *i != self.id));
     }
 }
 

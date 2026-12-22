@@ -1,6 +1,6 @@
 [package]
 name = "nfm"
-version = "0.3.0"
+version = "0.4.0"
 description = "NFM — Never Forget Meeting"
 edition.workspace = true
 license.workspace = true
@@ -8,5 +8,3 @@ publish.workspace = true
 
 [dependencies]
 nfm-macos.workspace = true
-tracing.workspace = true
-tracing-subscriber.workspace = true

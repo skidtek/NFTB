@@ -625,7 +625,6 @@ impl App {
 
     /// Une action venue d'un contrôle des Réglages.
     pub fn settings_action(&self, action: SettingsAction) {
-        tracing::debug!(?action, "réglage");
         // Vues à redessiner après coup (jamais pendant l'action du contrôle qui l'envoie).
         let mut redraw = false;
         match action {

@@ -730,6 +730,10 @@ fn general(
                 whats_new::control(mtm, crate::news::NOTES),
             ],
             [
+                label(mtm, "Diagnostic :"),
+                toolbox_kit::diagnostic::control(mtm),
+            ],
+            [
                 label(mtm, "Accessibilité :"),
                 column(mtm, &[accessibility_status, &open_ax]),
             ],

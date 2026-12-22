@@ -1353,8 +1353,8 @@ fn leave_editor_mode(mtm: MainThreadMarker) {
 /// Ce que l'on partage : l'image annotée, en PNG dans le cache (nom lisible).
 fn share_items() -> Retained<NSArray> {
     let url = (|| {
-        let (image, _) = exported()?;
-        let png = crate::capture::png(&image)?;
+        let (image, size) = exported()?;
+        let png = crate::capture::png(&image, size)?;
         let name = with_editor(|e| {
             e.state
                 .project
@@ -1461,8 +1461,10 @@ fn copy_export() {
 
 /// ⌘S ou « Enregistrer » : le PNG annoté dans le dossier choisi.
 fn save_export() {
-    let Some((image, _)) = exported() else { return };
-    let Some(png) = crate::capture::png(&image) else {
+    let Some((image, size)) = exported() else {
+        return;
+    };
+    let Some(png) = crate::capture::png(&image, size) else {
         return;
     };
     let name = with_editor(|e| {

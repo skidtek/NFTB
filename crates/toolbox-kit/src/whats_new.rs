@@ -77,6 +77,15 @@ fn is_enabled() -> bool {
     defaults().objectForKey(&ns(ENABLED)).is_none() || defaults().boolForKey(&ns(ENABLED))
 }
 
+/// L'app a-t-elle déjà enregistré des préférences sur ce Mac ? À lire tout au début du
+/// lancement, avant que l'app n'en écrive.
+pub fn has_preferences() -> bool {
+    objc2_foundation::NSBundle::mainBundle()
+        .bundleIdentifier()
+        .and_then(|id| defaults().persistentDomainForName(&id))
+        .is_some_and(|domain| domain.count() > 0)
+}
+
 /// À appeler une fois au lancement : montre ce qui est apparu depuis la dernière
 /// version lancée. `existing_user` : l'app a déjà servi sur ce Mac (utile pour une
 /// mise à jour depuis une version qui ne notait pas encore son numéro).

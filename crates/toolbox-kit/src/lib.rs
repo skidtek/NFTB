@@ -12,6 +12,10 @@ pub mod appearance;
 #[cfg(target_os = "macos")]
 pub mod color;
 #[cfg(target_os = "macos")]
+pub mod diagnostic;
+/// Pur Rust : testé partout.
+pub mod diagnostic_text;
+#[cfg(target_os = "macos")]
 pub mod dialogs;
 #[cfg(target_os = "macos")]
 pub mod floating_panel;

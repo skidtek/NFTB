@@ -1,6 +1,6 @@
 [package]
 name = "nff"
-version = "0.3.1"
+version = "0.4.0"
 description = "NFF — Never Forget a Frame"
 edition.workspace = true
 license.workspace = true
@@ -8,5 +8,3 @@ publish.workspace = true
 
 [dependencies]
 nff-macos.workspace = true
-tracing.workspace = true
-tracing-subscriber.workspace = true

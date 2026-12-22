@@ -466,7 +466,9 @@ impl App {
 
     pub fn set_save_folder(&self, folder: SaveFolder) {
         prefs::set_save_folder(&folder);
-        tracing::info!(dossier = %folder.label(), "dossier d'enregistrement");
+        // Le nom d'un dossier choisi peut être personnel : il reste hors du journal.
+        let custom = matches!(folder, nff_core::output::SaveFolder::Custom(_));
+        tracing::info!(personnalisé = custom, "dossier d'enregistrement");
         self.refresh_settings();
     }
 
@@ -1043,7 +1045,7 @@ impl App {
         ) {
             shot.image = image;
         }
-        let Some(png) = capture::png(&shot.image) else {
+        let Some(png) = capture::png(&shot.image, shot.points) else {
             self.toast.show("Capture impossible : image illisible");
             return;
         };

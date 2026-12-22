@@ -10,11 +10,20 @@ pub const NOTES: Notes = Notes {
         name: FULL_NAME,
         initials: APP_NAME,
     },
-    features: &[Feature {
-        version: "0.3.0",
-        title: "Copier le lien d'un clic",
-        text: "Envie de partager le lien de la réunion, ou de l'ouvrir dans un autre navigateur que celui par défaut ? L'alerte l'affiche toujours : cliquez dessus, il est copié. Pour s'en passer : Réglages → Général → Afficher le lien de la réunion.",
-        image: include_bytes!("../nouveautes/copier-lien.jpg"),
-        image_label: "Alerte de réunion : sous le lien affiché, la mention « Lien copié »",
-    }],
+    features: &[
+        Feature {
+            version: "0.4.0",
+            title: "Un problème ? NFM s'explique",
+            text: "Réglages → Général → Diagnostic : copiez un résumé à joindre à votre message, ou gardez un journal détaillé. Dans le Terminal, l'option --help dit le reste. Rien n'est envoyé, et rien de personnel n'y figure.",
+            image: include_bytes!("../nouveautes/diagnostic.jpg"),
+            image_label: "Ligne Diagnostic des Réglages : la case Journal détaillé, les boutons Copier le diagnostic et Afficher le journal",
+        },
+        Feature {
+            version: "0.3.0",
+            title: "Copier le lien d'un clic",
+            text: "Envie de partager le lien de la réunion, ou de l'ouvrir dans un autre navigateur que celui par défaut ? L'alerte l'affiche toujours : cliquez dessus, il est copié. Pour s'en passer : Réglages → Général → Afficher le lien de la réunion.",
+            image: include_bytes!("../nouveautes/copier-lien.jpg"),
+            image_label: "Alerte de réunion : sous le lien affiché, la mention « Lien copié »",
+        },
+    ],
 };

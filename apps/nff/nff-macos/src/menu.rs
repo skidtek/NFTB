@@ -67,6 +67,12 @@ pub fn fill(mtm: MainThreadMarker, menu: &NSMenu, shortcuts: &[(Mode, Option<Sho
         menu.addItem(&menu_item(mtm, &title, Some(sel!(closeFloating:)), ""));
     }
     menu.addItem(&separator(mtm));
+    menu.addItem(&menu_item(
+        mtm,
+        "Nouveautés de NFF…",
+        Some(sel!(openWhatsNew:)),
+        "",
+    ));
     menu.addItem(&menu_item(mtm, "Réglages…", Some(sel!(openSettings:)), ","));
     menu.addItem(&menu_item(
         mtm,

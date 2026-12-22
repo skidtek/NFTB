@@ -647,6 +647,14 @@ fn general(
             ))),
         ]);
     }
+    rows.push([
+        label(mtm, "Nouveautés :"),
+        toolbox_kit::whats_new::control(mtm, crate::news::NOTES),
+    ]);
+    rows.push([
+        label(mtm, "Diagnostic :"),
+        toolbox_kit::diagnostic::control(mtm),
+    ]);
     form(mtm, rows)
 }
 

@@ -14,8 +14,8 @@ use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::CGImage;
 use objc2_foundation::{NSData, NSDictionary, NSError, NSSize};
 use objc2_screen_capture_kit::{
-    SCCaptureResolutionType, SCContentFilter, SCScreenshotManager, SCShareableContent,
-    SCStreamConfiguration,
+    SCCaptureResolutionType, SCContentFilter, SCScreenshotConfiguration, SCScreenshotManager,
+    SCScreenshotOutput, SCShareableContent, SCStreamConfiguration,
 };
 use toolbox_kit::system;
 
@@ -75,6 +75,36 @@ fn handler(start: Instant, points: NSSize) -> RcBlock<dyn Fn(*mut CGImage, *mut 
             }
         }
     })
+}
+
+/// Comme `handler`, pour les captures de fenêtre. Avec l'ombre, l'image déborde de la
+/// fenêtre : sa taille en points se déduit de l'échelle de l'écran.
+fn window_handler(
+    start: Instant,
+    scale: f64,
+) -> RcBlock<dyn Fn(*mut SCScreenshotOutput, *mut NSError)> {
+    RcBlock::new(
+        move |output: *mut SCScreenshotOutput, error: *mut NSError| {
+            let elapsed = start.elapsed().as_secs_f64() * 1000.0;
+            // SAFETY: résultat valide (ou nul) pendant l'appel ; l'image est retenue.
+            let image = unsafe { output.as_ref().and_then(|o| o.sdrImage()) };
+            match image {
+                Some(image) => {
+                    let (width, height) = pixel_size(&image);
+                    let points = NSSize::new(width as f64 / scale, height as f64 / scale);
+                    deliver(Ok((image.into(), points, elapsed)));
+                }
+                None => {
+                    // SAFETY: erreur valide, ou nulle.
+                    let message = unsafe { error.as_ref() }
+                        .map_or("capture impossible".to_owned(), |e| {
+                            e.localizedDescription().to_string()
+                        });
+                    deliver(Err(message));
+                }
+            }
+        },
+    )
 }
 
 /// Où envoyer les résultats (une fois, au lancement).
@@ -324,21 +354,19 @@ pub fn capture_window(window_id: u32, shadow: bool) {
                     deliver(Err("fenêtre introuvable".to_owned()));
                     return;
                 };
-                let frame = window.frame();
                 let filter = SCContentFilter::initWithDesktopIndependentWindow(
                     SCContentFilter::alloc(),
                     &window,
                 );
-                let scale = f64::from(filter.pointPixelScale());
-                let config = SCStreamConfiguration::new();
-                config.setWidth((frame.size.width * scale).round() as usize);
-                config.setHeight((frame.size.height * scale).round() as usize);
-                config.setCaptureResolution(SCCaptureResolutionType::Best);
+                let scale = f64::from(filter.pointPixelScale()).max(1.0);
+                // Aucune taille imposée : macOS rend la fenêtre, ombre comprise, à la
+                // résolution de l'écran. Avec une taille imposée (celle de la fenêtre),
+                // il réduisait le tout pour y loger l'ombre, et l'image était floue.
+                let config = SCScreenshotConfiguration::new();
                 config.setShowsCursor(false);
-                config.setIgnoreShadowsSingleWindow(!shadow);
-                config.setShouldBeOpaque(false);
-                let done = handler(start, NSSize::new(frame.size.width, frame.size.height));
-                SCScreenshotManager::captureImageWithFilter_configuration_completionHandler(
+                config.setIgnoreShadows(!shadow);
+                let done = window_handler(start, scale);
+                SCScreenshotManager::captureScreenshotWithFilter_configuration_completionHandler(
                     &filter,
                     &config,
                     Some(&done),
@@ -354,9 +382,14 @@ pub fn capture_window(window_id: u32, shadow: bool) {
     };
 }
 
-/// PNG de l'image (pixels réels : 2× sur Retina).
-pub fn png(image: &CGImage) -> Option<Retained<NSData>> {
+/// PNG de l'image (pixels réels : 2× sur Retina). La taille en points y est inscrite
+/// (144 ppp en 2×), comme le fait macOS : sans elle, Aperçu, Mail ou Pages affichent
+/// une capture Retina deux fois trop grande, donc floue.
+pub fn png(image: &CGImage, points: NSSize) -> Option<Retained<NSData>> {
     let rep = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), image);
+    if points.width > 0.0 && points.height > 0.0 {
+        rep.setSize(points);
+    }
     // SAFETY: dictionnaire de propriétés vide, type PNG.
     unsafe {
         rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())

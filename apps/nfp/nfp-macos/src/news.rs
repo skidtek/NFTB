@@ -12,6 +12,13 @@ pub const NOTES: Notes = Notes {
     },
     features: &[
         Feature {
+            version: "0.6.0",
+            title: "Un problème ? NFP s'explique",
+            text: "Réglages → Général → Diagnostic : copiez un résumé à joindre à votre message, ou gardez un journal détaillé. Dans le Terminal, l'option --help dit le reste. Rien n'est envoyé, et rien de personnel n'y figure.",
+            image: include_bytes!("../nouveautes/diagnostic.jpg"),
+            image_label: "Ligne Diagnostic des Réglages : la case Journal détaillé, les boutons Copier le diagnostic et Afficher le journal",
+        },
+        Feature {
             version: "0.5.0",
             title: "Les mots de passe du navigateur",
             text: "Les extensions Bitwarden ou 1Password copient sans prévenir. NFP ignore ce qui ressemble à un mot de passe, et oublie une copie que le coffre efface. Ce tri n'est pas parfait. À régler dans Réglages → Confidentialité → Mots de passe.",

@@ -12,6 +12,13 @@ pub const NOTES: Notes = Notes {
     },
     features: &[
         Feature {
+            version: "0.6.0",
+            title: "Un problème ? OFA s'explique",
+            text: "Réglages → Général → Diagnostic : copiez un résumé à joindre à votre message, ou gardez un journal détaillé. Dans le Terminal, l'option --help dit le reste. Rien n'est envoyé, et rien de personnel n'y figure.",
+            image: include_bytes!("../nouveautes/diagnostic.jpg"),
+            image_label: "Ligne Diagnostic des Réglages : la case Journal détaillé, les boutons Copier le diagnostic et Afficher le journal",
+        },
+        Feature {
             version: "0.5.0",
             title: "Vos outils dans le dossier de votre choix",
             text: "Choisissez où installer les nouveaux outils dans Réglages → Mises à jour → Dossier d'installation. OFA et make install s'en souviennent, et chaque mise à jour remplace l'outil là où il se trouve, sans créer de deuxième copie.",
