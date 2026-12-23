@@ -411,7 +411,7 @@ pub fn retention() -> Retention {
 }
 
 pub fn set_retention(retention: Retention) {
-    set_string(RETENTION, retention.code());
+    set_string(RETENTION, &retention.code());
 }
 
 /// Opacités proposées pour une capture au premier plan (%).

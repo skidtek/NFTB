@@ -78,6 +78,7 @@ pub struct App {
     shot: RefCell<Option<CurrentShot>>,
     thumb_timer: RefCell<Option<toolbox_kit::system::Timer>>,
     capture_timer: RefCell<Option<toolbox_kit::system::Timer>>,
+    purge_timer: RefCell<Option<toolbox_kit::system::Timer>>,
     /// Ce que le minuteur de capture doit capturer (le calque a disparu entre-temps).
     pending: std::cell::Cell<Option<Pending>>,
     /// À quoi sert la capture en cours : image, texte (OCR) ou écran figé (mesure).
@@ -139,6 +140,7 @@ impl App {
             shot: RefCell::default(),
             thumb_timer: RefCell::default(),
             capture_timer: RefCell::default(),
+            purge_timer: RefCell::default(),
             pending: std::cell::Cell::new(None),
             purpose: std::cell::Cell::new(Purpose::Shot),
             capture_mode: std::cell::Cell::new(Mode::Area),
@@ -157,7 +159,7 @@ impl App {
         APP.with(|cell| {
             let _ = cell.set(app.clone());
         });
-        crate::history::purge();
+        app.purge_history();
         capture::set_done(|result| with(|a| a.capture_done(result)));
         crate::ocr::set_done(|result| with(|a| a.text_recognized(result)));
         // Reprend les raccourcis choisis dans OFA pendant que NFF était arrêté.
@@ -844,6 +846,8 @@ const MENU_FADE_SECONDS: f64 = 0.25;
 
 /// Le calque retire ses fenêtres ; on laisse l'écran se redessiner avant de capturer.
 const SETTLE_SECONDS: f64 = 0.05;
+/// Durée de garde de l'historique : vérifiée au lancement, puis toutes les heures.
+const PURGE_EVERY: f64 = 3_600.0;
 
 fn main_height(mtm: MainThreadMarker) -> f64 {
     objc2_app_kit::NSScreen::screens(mtm)
@@ -1659,10 +1663,68 @@ impl App {
         }
     }
 
+    /// Nouvelle durée de garde. Si elle efface des captures, on demande d'abord.
     pub fn set_retention(&self, retention: nff_core::history::Retention) {
+        if retention == prefs::retention() {
+            self.refresh_settings();
+            return;
+        }
+        let doomed = crate::history::purgeable_count(retention);
+        let (s, verb) = if doomed > 1 {
+            ("s", "seront effacées")
+        } else {
+            ("", "sera effacée")
+        };
+        if doomed > 0
+            && !dialogs::confirm(
+                self.mtm,
+                &format!("Garder les captures {} ?", retention.label()),
+                &format!(
+                    "{doomed} capture{s} plus ancienne{s} {verb} de l'historique maintenant, définitivement. Les captures épinglées et les fichiers que vous avez enregistrés ne sont pas touchés."
+                ),
+                "Effacer et appliquer",
+                true,
+            )
+        {
+            self.refresh_settings();
+            return;
+        }
         prefs::set_retention(retention);
         crate::history::purge();
         self.refresh_settings();
+    }
+
+    /// « Autre durée… » : un nombre de jours tapé.
+    pub fn choose_retention(&self) {
+        use nff_core::history::Retention;
+        let current = match prefs::retention() {
+            Retention::Days(days) => days,
+            Retention::Off | Retention::Unlimited => 30,
+        };
+        let Some(text) = dialogs::prompt(
+            self.mtm,
+            "Garder les captures combien de jours ?",
+            &format!("Un nombre de 1 à {}.", Retention::MAX_DAYS),
+            &current.to_string(),
+            "Choisir",
+        ) else {
+            return;
+        };
+        match Retention::parse_days(&text) {
+            Some(retention) => self.set_retention(retention),
+            None => self.toast.show(&format!(
+                "Durée inchangée : tapez un nombre de 1 à {}",
+                Retention::MAX_DAYS
+            )),
+        }
+    }
+
+    /// Efface les captures trop anciennes, puis se réarme.
+    fn purge_history(&self) {
+        crate::history::purge();
+        *self.purge_timer.borrow_mut() = Some(system::after(PURGE_EVERY, || {
+            with(App::purge_history);
+        }));
     }
 
     pub fn clear_history(&self) {

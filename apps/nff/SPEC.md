@@ -268,7 +268,7 @@ Les captures restent sur le Mac : un dossier d'enregistrement visible pour l'uti
 
 - Captures enregistrées dans `~/Pictures/NFF/` (dossier réglable), nom par défaut `NFF 2026-11-28 à 22.15.03.png` (modèle réglable).
 - Historique dans `~/Library/Application Support/com.skstudio.nff/` : base SQLite `history.sqlite` (date, mode, dimensions, fichier, endroit enregistré), copie de chaque image dans `history/`, et objets d'annotation en JSON dans `projects/`.
-- Rétention de l'historique réglable (aucun historique, 7 jours, 30 jours par défaut, sans limite), appliquée au lancement et à chaque capture, sauf aux épinglées ; les fichiers enregistrés par l'utilisateur ne sont jamais supprimés.
+- Rétention de l'historique réglable sur une réglette à crans, comme dans NFP (aucun, 1, 3, 5, 7, 15, 30 jours par défaut, 1 an, sans limite), ou en jours avec « Autre durée… » ; appliquée au lancement, chaque heure et à chaque capture, sauf aux épinglées. Une durée plus courte qui effacerait des captures demande d'abord confirmation ; les fichiers enregistrés par l'utilisateur ne sont jamais supprimés.
 
 **Réglages** (`NSUserDefaults`)
 
@@ -293,7 +293,7 @@ Les captures restent sur le Mac : un dossier d'enregistrement visible pour l'uti
 | `editorShowsHistory` | historique à gauche dans l'éditeur | oui |
 | `scrollSpeed` | lente, normale, rapide | normale |
 | `scrollMaxHeight` | 10 000, 20 000, 40 000 px | 20 000 px |
-| `historyRetention` | aucun, 7 jours, 30 jours, sans limite | 30 jours |
+| `historyRetention` | aucun, 1, 3, 5, 7, 15 ou 30 jours, 1 an, sans limite (réglette à crans), ou un nombre de jours libre, de 1 à 3650 | 30 jours |
 | `floatOpacity` | 100, 75, 50, 25 % | 100 % |
 | `floatsInCaptures` | booléen | faux |
 | `palettes` | palettes nommées (JSON) | aucune |

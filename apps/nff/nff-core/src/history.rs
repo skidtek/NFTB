@@ -25,53 +25,115 @@ CREATE INDEX captures_recent ON captures(created_at DESC, id DESC);
 /// Version 1 → 2 : captures épinglées.
 const ADD_PINNED: &str = "ALTER TABLE captures ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;";
 
-/// Durée de garde (réglage `historyRetention`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// Durée de garde (réglage `historyRetention`) : un cran de la réglette, ou un nombre
+/// de jours choisi librement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Retention {
     /// Pas d'historique.
     Off,
-    Days7,
-    #[default]
-    Days30,
+    Days(u32),
     Unlimited,
 }
 
-impl Retention {
-    pub const ALL: [Self; 4] = [Self::Off, Self::Days7, Self::Days30, Self::Unlimited];
+impl Default for Retention {
+    fn default() -> Self {
+        Self::Days(30)
+    }
+}
 
-    pub fn code(self) -> &'static str {
+impl Retention {
+    /// Les crans de la réglette, du plus court au plus long.
+    pub const NOTCHES: [Self; 9] = [
+        Self::Off,
+        Self::Days(1),
+        Self::Days(3),
+        Self::Days(5),
+        Self::Days(7),
+        Self::Days(15),
+        Self::Days(30),
+        Self::Days(365),
+        Self::Unlimited,
+    ];
+
+    /// Plus longue durée acceptée (dix ans) ; au-delà, « Sans limite ».
+    pub const MAX_DAYS: u32 = 3_650;
+
+    /// Code stocké dans les réglages : `off`, `unlimited` ou le nombre de jours.
+    pub fn code(self) -> String {
         match self {
-            Self::Off => "off",
-            Self::Days7 => "7",
-            Self::Days30 => "30",
-            Self::Unlimited => "unlimited",
+            Self::Off => "off".to_owned(),
+            Self::Days(days) => days.to_string(),
+            Self::Unlimited => "unlimited".to_owned(),
         }
     }
 
     pub fn from_code(code: &str) -> Self {
-        Self::ALL
-            .into_iter()
-            .find(|r| r.code() == code)
-            .unwrap_or_default()
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Off => "Aucun historique",
-            Self::Days7 => "7 jours",
-            Self::Days30 => "30 jours",
-            Self::Unlimited => "Sans limite",
+        match code {
+            "off" => Self::Off,
+            "unlimited" => Self::Unlimited,
+            days => Self::parse_days(days).unwrap_or_default(),
         }
     }
 
+    /// Un nombre de jours tapé (« 12 », « 12 jours »), de 1 à `MAX_DAYS`.
+    pub fn parse_days(text: &str) -> Option<Self> {
+        let text = text.trim().to_lowercase();
+        let number = text
+            .strip_suffix("jours")
+            .or_else(|| text.strip_suffix("jour"))
+            .or_else(|| text.strip_suffix('j'))
+            .unwrap_or(&text);
+        let days = number.trim().parse().ok()?;
+        (1..=Self::MAX_DAYS)
+            .contains(&days)
+            .then_some(Self::Days(days))
+    }
+
+    pub fn label(self) -> String {
+        match self {
+            Self::Off => "Aucun".to_owned(),
+            Self::Days(1) => "1 jour".to_owned(),
+            Self::Days(365) => "1 an".to_owned(),
+            Self::Days(days) => format!("{days} jours"),
+            Self::Unlimited => "Sans limite".to_owned(),
+        }
+    }
+
+    /// Repère court, sous le cran de la réglette.
+    pub fn short_label(self) -> String {
+        match self {
+            Self::Off => "0 j".to_owned(),
+            Self::Days(days) if days != 365 => format!("{days} j"),
+            Self::Unlimited => "∞".to_owned(),
+            other => other.label(),
+        }
+    }
+
+    /// Le cran choisi à cette position de la réglette.
+    pub fn at(position: f64) -> Self {
+        let last = Self::NOTCHES.len() - 1;
+        Self::NOTCHES[(position.round().max(0.0) as usize).min(last)]
+    }
+
+    /// Position sur la réglette ; une durée libre tombe entre les deux crans voisins.
+    pub fn position(self) -> f64 {
+        if let Some(index) = Self::NOTCHES.iter().position(|r| *r == self) {
+            return index as f64;
+        }
+        let Self::Days(days) = self else { return 0.0 };
+        let shorter = Self::NOTCHES
+            .iter()
+            .filter(|r| matches!(r, Self::Days(d) if *d < days))
+            .count();
+        shorter as f64 + 0.5
+    }
+
     /// Les captures plus anciennes que cet instant sont effacées (`None` : aucune).
-    /// « Aucun historique » arrête l'ajout, sans effacer ce qui est déjà là.
+    /// « Aucun » arrête l'ajout, sans effacer ce qui est déjà là.
     pub fn cutoff(self, now: i64) -> Option<i64> {
-        const DAY: i64 = 86_400;
         match self {
             Self::Off | Self::Unlimited => None,
-            Self::Days7 => Some(now - 7 * DAY),
-            Self::Days30 => Some(now - 30 * DAY),
+            Self::Days(days) => Some(now - i64::from(days) * 86_400),
         }
     }
 }
@@ -266,16 +328,21 @@ impl Store {
     /// Efface les captures plus anciennes que `cutoff` (sauf épinglées), et leur copie à NFF (jamais
     /// le fichier enregistré par l'utilisateur). Rend le nombre effacé.
     pub fn purge_before(&self, cutoff: i64) -> Result<usize> {
-        let old: Vec<Entry> = self
-            .list()?
-            .into_iter()
-            .filter(|e| !e.pinned && e.created_at < cutoff)
-            .collect();
+        let old = self.purgeable(cutoff)?;
         for entry in &old {
             let _ = std::fs::remove_file(self.path(&entry.file));
             self.remove(entry.id)?;
         }
         Ok(old.len())
+    }
+
+    /// Les captures que `purge_before(cutoff)` effacerait.
+    pub fn purgeable(&self, cutoff: i64) -> Result<Vec<Entry>> {
+        Ok(self
+            .list()?
+            .into_iter()
+            .filter(|e| !e.pinned && e.created_at < cutoff)
+            .collect())
     }
 
     pub fn count(&self) -> Result<usize> {
@@ -384,6 +451,7 @@ mod tests {
         add(&store, 100, "recente.png");
         store.set_pinned(old, true).unwrap();
         assert_eq!(store.list().unwrap()[0].name(), "vieille");
+        assert_eq!(store.purgeable(50).unwrap().len(), 1);
         assert_eq!(store.purge_before(50).unwrap(), 1, "« autre » seulement");
         assert!(store.path("vieille.png").exists());
         store.set_pinned(old, false).unwrap();
@@ -424,13 +492,43 @@ mod tests {
     #[test]
     fn retention_cutoffs() {
         let now = 100 * 86_400;
-        assert_eq!(Retention::Days7.cutoff(now), Some(93 * 86_400));
-        assert_eq!(Retention::Days30.cutoff(now), Some(70 * 86_400));
+        assert_eq!(Retention::Days(1).cutoff(now), Some(99 * 86_400));
+        assert_eq!(Retention::Days(30).cutoff(now), Some(70 * 86_400));
         assert_eq!(Retention::Unlimited.cutoff(now), None);
         assert_eq!(Retention::Off.cutoff(now), None);
-        for r in Retention::ALL {
-            assert_eq!(Retention::from_code(r.code()), r);
+    }
+
+    #[test]
+    fn retention_codes_and_notches() {
+        for r in Retention::NOTCHES {
+            assert_eq!(Retention::from_code(&r.code()), r);
+            assert_eq!(Retention::at(r.position()), r);
         }
-        assert_eq!(Retention::from_code("?"), Retention::Days30);
+        // Les réglages d'avant la réglette restent lus.
+        assert_eq!(Retention::from_code("7"), Retention::Days(7));
+        assert_eq!(Retention::from_code("30"), Retention::Days(30));
+        // Valeur illisible : la durée par défaut, jamais plus courte.
+        for bad in ["?", "", "0", "-3", "99999"] {
+            assert_eq!(Retention::from_code(bad), Retention::Days(30));
+        }
+        assert_eq!(Retention::at(-1.0), Retention::Off);
+        assert_eq!(Retention::at(99.0), Retention::Unlimited);
+    }
+
+    #[test]
+    fn a_free_duration_sits_between_two_notches() {
+        assert_eq!(
+            Retention::parse_days(" 12 jours "),
+            Some(Retention::Days(12))
+        );
+        assert_eq!(Retention::parse_days("1 jour"), Some(Retention::Days(1)));
+        assert_eq!(Retention::parse_days("2j"), Some(Retention::Days(2)));
+        for bad in ["", "jours", "0", "1,5", "3651", "deux"] {
+            assert_eq!(Retention::parse_days(bad), None, "{bad}");
+        }
+        // Entre 7 jours (cran 4) et 15 jours (cran 5).
+        assert_eq!(Retention::Days(12).position(), 4.5);
+        // Entre 1 an (cran 7) et Sans limite (cran 8).
+        assert_eq!(Retention::Days(700).position(), 7.5);
     }
 }

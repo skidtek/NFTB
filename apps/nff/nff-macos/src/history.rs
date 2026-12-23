@@ -113,7 +113,7 @@ pub fn set_pinned(id: i64, pinned: bool) {
     reload();
 }
 
-/// Applique la durée de garde (au lancement, à chaque capture, au changement).
+/// Applique la durée de garde (au lancement, chaque heure, à chaque capture, au changement).
 pub fn purge() {
     if let Some(cutoff) = prefs::retention().cutoff(now())
         && let Some(count @ 1..) = with_store(|s| s.purge_before(cutoff))
@@ -121,6 +121,14 @@ pub fn purge() {
         tracing::info!(count, "captures anciennes effacées de l'historique");
         reload();
     }
+}
+
+/// Combien de captures cette durée de garde effacerait tout de suite.
+pub fn purgeable_count(retention: Retention) -> usize {
+    retention
+        .cutoff(now())
+        .and_then(|cutoff| with_store(|s| s.purgeable(cutoff)))
+        .map_or(0, |old| old.len())
 }
 
 pub fn count() -> usize {

@@ -12,6 +12,13 @@ pub const NOTES: Notes = Notes {
     },
     features: &[
         Feature {
+            version: "0.8.0",
+            title: "Choisissez combien de temps garder vos captures",
+            text: "Réglages → Historique : une réglette va de 1 jour à sans limite, et « Autre durée… » accepte le nombre de jours de votre choix. Avant d'effacer d'anciennes captures, NFF demande. Les captures épinglées et vos fichiers enregistrés restent toujours.",
+            image: include_bytes!("../nouveautes/conservation.jpg"),
+            image_label: "La réglette de conservation, de 0 jour à sans limite, réglée sur 5 jours, et le bouton Autre durée",
+        },
+        Feature {
             version: "0.7.0",
             title: "NFF se met à jour seul",
             text: "Menu de NFF → Rechercher une mise à jour : la nouvelle version est téléchargée depuis GitHub, vérifiée, puis lancée. Vos réglages restent. Pour être prévenu : Réglages → Général → Vérifier chaque jour, décoché par défaut.",

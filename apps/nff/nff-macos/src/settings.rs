@@ -9,10 +9,10 @@ use objc2::rc::Retained;
 use objc2::runtime::{NSObject, Sel};
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
 use objc2_app_kit::{
-    NSButton, NSColor, NSColorPanel, NSColorWell, NSControl, NSControlStateValueOff,
-    NSControlStateValueOn, NSFont, NSGridCell, NSGridCellPlacement, NSGridView, NSLayoutAttribute,
-    NSPopUpButton, NSSegmentedControl, NSStackView, NSTextField, NSUserInterfaceItemIdentification,
-    NSUserInterfaceLayoutOrientation, NSView,
+    NSAccessibility, NSButton, NSColor, NSColorPanel, NSColorWell, NSControl,
+    NSControlStateValueOff, NSControlStateValueOn, NSFont, NSGridCell, NSGridCellPlacement,
+    NSGridView, NSLayoutAttribute, NSPopUpButton, NSSegmentedControl, NSStackView, NSTextField,
+    NSUserInterfaceItemIdentification, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{NSArray, NSObjectProtocol, NSRect, NSString};
 use toolbox_kit::accent;
@@ -187,10 +187,14 @@ define_class!(
         }
 
         #[unsafe(method(retentionChanged:))]
-        fn retention_changed(&self, sender: &NSPopUpButton) {
-            if let Some(retention) = Retention::ALL.get(sender.indexOfSelectedItem().max(0) as usize).copied() {
-                app::with(|a| a.set_retention(retention));
-            }
+        fn retention_changed(&self, sender: &objc2_app_kit::NSSlider) {
+            let retention = Retention::at(sender.doubleValue());
+            app::with(|a| a.set_retention(retention));
+        }
+
+        #[unsafe(method(chooseRetention:))]
+        fn choose_retention(&self, _sender: &NSButton) {
+            app::with(|a| a.choose_retention());
         }
 
         #[unsafe(method(openHistory:))]
@@ -1161,6 +1165,46 @@ fn measure_tab(
     )
 }
 
+/// Largeur de la réglette de conservation, en points.
+const NOTCHES_WIDTH: f64 = 290.0;
+/// Écart entre le bord de la réglette et son premier cran : la moitié du bouton de macOS 26.
+const NOTCH_INSET: f64 = 10.0;
+/// Marge vide qu'un libellé garde autour de son texte.
+const LABEL_PADDING: f64 = 2.0;
+
+/// Les durées, chacune centrée sous son cran. VoiceOver lit déjà la valeur de la réglette.
+fn notch_labels(mtm: MainThreadMarker, color: &NSColor) -> Retained<NSView> {
+    use objc2_foundation::{NSPoint, NSSize};
+    let height = 14.0;
+    let view = NSView::initWithFrame(
+        NSView::alloc(mtm),
+        NSRect::new(NSPoint::ZERO, NSSize::new(NOTCHES_WIDTH, height)),
+    );
+    view.widthAnchor()
+        .constraintEqualToConstant(NOTCHES_WIDTH)
+        .setActive(true);
+    view.heightAnchor()
+        .constraintEqualToConstant(height)
+        .setActive(true);
+    let step = (NOTCHES_WIDTH - 2.0 * NOTCH_INSET) / (Retention::NOTCHES.len() - 1) as f64;
+    for (index, notch) in Retention::NOTCHES.iter().enumerate() {
+        let text = NSTextField::labelWithString(&ns(&notch.short_label()), mtm);
+        text.setFont(Some(&NSFont::systemFontOfSize(
+            NSFont::smallSystemFontSize(),
+        )));
+        text.setTextColor(Some(color));
+        text.setAccessibilityElement(false);
+        text.sizeToFit();
+        let size = text.frame().size;
+        let middle = NOTCH_INSET + step * index as f64;
+        let x = (middle - size.width / 2.0)
+            .clamp(-LABEL_PADDING, NOTCHES_WIDTH + LABEL_PADDING - size.width);
+        text.setFrameOrigin(NSPoint::new(x, height - size.height));
+        view.addSubview(&text);
+    }
+    view
+}
+
 /// Onglet Historique : durée de garde, accès, et captures au premier plan.
 fn history_tab(
     mtm: MainThreadMarker,
@@ -1168,26 +1212,47 @@ fn history_tab(
     state: &SettingsState,
 ) -> Retained<NSView> {
     let secondary = NSColor::secondaryLabelColor();
-    let titles: Vec<String> = Retention::ALL
-        .iter()
-        .map(|r| r.label().to_owned())
-        .collect();
-    let retention = popup(
+    // Réglette à crans, comme dans NFP, appliquée au relâchement (rien n'est effacé en route).
+    let notches = Retention::NOTCHES.len();
+    // SAFETY: la cible vit aussi longtemps que l'app ; l'action existe.
+    let slider = unsafe {
+        objc2_app_kit::NSSlider::sliderWithValue_minValue_maxValue_target_action(
+            state.retention.position(),
+            0.0,
+            (notches - 1) as f64,
+            Some(target),
+            Some(sel!(retentionChanged:)),
+            mtm,
+        )
+    };
+    // Clavier et souris vont de cran en cran.
+    slider.setNumberOfTickMarks(notches as isize);
+    slider.setAllowsTickMarkValuesOnly(true);
+    slider.setContinuous(false);
+    slider
+        .widthAnchor()
+        .constraintEqualToConstant(NOTCHES_WIDTH)
+        .setActive(true);
+    slider.setAccessibilityLabel(Some(&ns("Garder les captures")));
+    slider.setAccessibilityValueDescription(Some(&ns(&state.retention.label())));
+    let value = NSTextField::labelWithString(&ns(&state.retention.label()), mtm);
+    value.setFont(Some(
+        &NSFont::boldSystemFontOfSize(NSFont::systemFontSize()),
+    ));
+    let marks = notch_labels(mtm, &secondary);
+    let other = button(
         mtm,
-        &titles,
-        Retention::ALL
-            .iter()
-            .position(|r| *r == state.retention)
-            .unwrap_or(0),
+        "Autre durée…",
         target,
-        sel!(retentionChanged:),
+        sel!(chooseRetention:),
+        "choose-retention",
     );
     let plural = if state.history_count > 1 { "s" } else { "" };
     let pinned_plural = if state.pinned_count > 1 { "s" } else { "" };
     let retention_note = small(
         mtm,
         &format!(
-            "{} capture{plural} gardée{plural}, dont {} épinglée{pinned_plural}. Plus anciennes que cette durée, elles sont effacées de l'historique, sauf les épinglées ; les fichiers que vous avez enregistrés ne sont jamais supprimés. « Aucun historique » arrête l'ajout sans vider.",
+            "{} capture{plural} gardée{plural}, dont {} épinglée{pinned_plural}. Plus anciennes que cette durée, elles sont effacées de l'historique, sauf les épinglées ; les fichiers que vous avez enregistrés ne sont jamais supprimés. « Aucun » arrête l'ajout sans vider.",
             state.history_count, state.pinned_count
         ),
         &secondary,
@@ -1232,7 +1297,17 @@ fn history_tab(
         vec![
             [
                 label(mtm, "Garder :"),
-                stack(mtm, &[&retention, &retention_note], true, 4.0),
+                stack(
+                    mtm,
+                    &[
+                        &stack(mtm, &[&slider, &value], false, 8.0),
+                        &marks,
+                        &other,
+                        &retention_note,
+                    ],
+                    true,
+                    6.0,
+                ),
             ],
             [empty(mtm), stack(mtm, &[&open, &clear], false, 8.0)],
             [
