@@ -9,7 +9,9 @@ use block2::RcBlock;
 use nff_core::geometry::Rect;
 use objc2::AnyThread;
 use objc2::rc::Retained;
-use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage};
+use objc2_app_kit::{
+    NSBitmapImageFileType, NSBitmapImageRep, NSImage, NSPasteboard, NSPasteboardTypePNG,
+};
 use objc2_core_foundation::{CFRetained, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::CGImage;
 use objc2_foundation::{NSData, NSDictionary, NSError, NSSize};
@@ -594,7 +596,19 @@ pub fn png(image: &CGImage, points: NSSize) -> Option<Retained<NSData>> {
     }
 }
 
-/// Image AppKit à la taille en points (vignette, presse-papiers).
+/// Met l'image dans le presse-papiers, en PNG comme les captures de macOS (une NSImage
+/// y serait écrite en TIFF, bien plus lourd). Faux si elle est illisible : le contenu
+/// d'avant reste alors en place.
+pub fn copy(image: &CGImage, points: NSSize, pasteboard: &NSPasteboard) -> bool {
+    let Some(png) = png(image, points) else {
+        return false;
+    };
+    pasteboard.clearContents();
+    // SAFETY: constante d'AppKit, toujours définie.
+    pasteboard.setData_forType(Some(&png), unsafe { NSPasteboardTypePNG })
+}
+
+/// Image AppKit à la taille en points (vignette).
 pub fn ns_image(shot: &Shot) -> Retained<NSImage> {
     NSImage::initWithCGImage_size(NSImage::alloc(), &shot.image, shot.points)
 }
@@ -612,4 +626,50 @@ pub fn has_permission() -> bool {
 /// Demande la permission (macOS ouvre sa propre invite, une seule fois).
 pub fn request_permission() -> bool {
     objc2_core_graphics::CGRequestScreenCaptureAccess()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Sur un presse-papiers à part, jamais celui de l'utilisateur.
+    #[test]
+    fn a_capture_is_copied_as_png_first() {
+        let points = NSSize::new(1720.0, 720.0);
+        let space = objc2_core_graphics::CGColorSpace::new_device_rgb();
+        // SAFETY: CoreGraphics alloue lui-même la mémoire (pointeur nul, pas de 0).
+        let context = unsafe {
+            objc2_core_graphics::CGBitmapContextCreate(
+                std::ptr::null_mut(),
+                3440,
+                1440,
+                8,
+                0,
+                space.as_deref(),
+                objc2_core_graphics::CGImageAlphaInfo::PremultipliedLast.0,
+            )
+        };
+        let image = objc2_core_graphics::CGBitmapContextCreateImage(context.as_deref()).unwrap();
+        let pasteboard = NSPasteboard::pasteboardWithUniqueName();
+        let start = std::time::Instant::now();
+        assert!(copy(&image, points, &pasteboard));
+        println!("copie : {:?}", start.elapsed());
+        let types: Vec<String> = pasteboard
+            .types()
+            .unwrap()
+            .iter()
+            .map(|t| t.to_string())
+            .collect();
+        println!("{types:?}");
+        assert_eq!(types[0], "public.png");
+        // SAFETY: constante d'AppKit, toujours définie.
+        let data = pasteboard
+            .dataForType(unsafe { NSPasteboardTypePNG })
+            .unwrap();
+        let rep = NSBitmapImageRep::imageRepWithData(&data).unwrap();
+        // Pixels d'origine, et taille en points : 2× reste 2× une fois collé.
+        assert_eq!((rep.pixelsWide(), rep.pixelsHigh()), (3440, 1440));
+        assert!((rep.size().width - points.width).abs() < 1.0);
+        pasteboard.clearContents();
+    }
 }

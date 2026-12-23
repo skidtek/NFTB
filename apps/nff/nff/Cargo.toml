@@ -1,6 +1,6 @@
 [package]
 name = "nff"
-version = "0.7.1"
+version = "0.7.2"
 description = "NFF — Never Forget a Frame"
 edition.workspace = true
 license.workspace = true

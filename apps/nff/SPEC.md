@@ -143,7 +143,7 @@ NFF doit se faire oublier : un raccourci, une sélection, une vignette, et l'ima
 **Vignette après capture**
 
 - Petite carte en bas à gauche de l'écran (coin réglable, `thumbnailCorner`), avec ombre et coins système.
-- Boutons : Copier, Enregistrer, Annoter, Épingler, Supprimer ; glisser-déposer vers Mail, Finder, Slack, etc.
+- Boutons : Copier (en PNG, comme les captures de macOS, partout où NFF copie une image), Enregistrer, Annoter, Épingler, Supprimer ; glisser-déposer vers Mail, Finder, Slack, etc.
 - Disparaît après 6 s sans interaction (délai réglable, ou jamais).
 
 **Fenêtre de l'éditeur**

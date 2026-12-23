@@ -1385,17 +1385,13 @@ impl App {
         image: &objc2_core_graphics::CGImage,
         points: objc2_foundation::NSSize,
     ) {
-        let image = objc2_app_kit::NSImage::initWithCGImage_size(
-            <objc2_app_kit::NSImage as objc2::AnyThread>::alloc(),
-            image,
-            points,
-        );
         let pasteboard = objc2_app_kit::NSPasteboard::generalPasteboard();
-        pasteboard.clearContents();
-        let object: &objc2::runtime::ProtocolObject<dyn objc2_app_kit::NSPasteboardWriting> =
-            objc2::runtime::ProtocolObject::from_ref(&*image);
-        pasteboard.writeObjects(&objc2_foundation::NSArray::from_slice(&[object]));
-        self.toast.show("Capture copiée");
+        self.toast
+            .show(if capture::copy(image, points, &pasteboard) {
+                "Capture copiée"
+            } else {
+                "Copie impossible : image illisible"
+            });
     }
 
     /// Épingle la capture dans l'historique (même s'il est coupé).

@@ -7,7 +7,7 @@ Tout ce qui a été ajouté, du plus récent au plus ancien.
 | App | Versions |
 | --- | --- |
 | NCB — Never a Crowded Bar | [0.3.1](#ncb-v0.3.1) · [0.3.0](#ncb-v0.3.0) · [0.2.0](#ncb-v0.2.0) · [0.1.2](#ncb-v0.1.2) · [0.1.1](#ncb-v0.1.1) · [0.1.0](#ncb-v0.1.0) |
-| NFF — Never Forget a Frame | [0.7.1](#nff-v0.7.1) · [0.7.0](#nff-v0.7.0) · [0.6.1](#nff-v0.6.1) · [0.6.0](#nff-v0.6.0) · [0.5.0](#nff-v0.5.0) · [0.4.0](#nff-v0.4.0) · [0.3.1](#nff-v0.3.1) · [0.3.0](#nff-v0.3.0) · [0.2.0](#nff-v0.2.0) · [0.1.0](#nff-v0.1.0) |
+| NFF — Never Forget a Frame | [0.7.2](#nff-v0.7.2) · [0.7.1](#nff-v0.7.1) · [0.7.0](#nff-v0.7.0) · [0.6.1](#nff-v0.6.1) · [0.6.0](#nff-v0.6.0) · [0.5.0](#nff-v0.5.0) · [0.4.0](#nff-v0.4.0) · [0.3.1](#nff-v0.3.1) · [0.3.0](#nff-v0.3.0) · [0.2.0](#nff-v0.2.0) · [0.1.0](#nff-v0.1.0) |
 | NFM — Never Forget Meeting | [0.5.1](#nfm-v0.5.1) · [0.5.0](#nfm-v0.5.0) · [0.4.0](#nfm-v0.4.0) · [0.3.0](#nfm-v0.3.0) · [0.2.0](#nfm-v0.2.0) · [0.1.0](#nfm-v0.1.0) |
 | NFP — Never Forget a Paste | [0.7.1](#nfp-v0.7.1) · [0.7.0](#nfp-v0.7.0) · [0.6.0](#nfp-v0.6.0) · [0.5.0](#nfp-v0.5.0) · [0.4.0](#nfp-v0.4.0) · [0.3.0](#nfp-v0.3.0) · [0.2.0](#nfp-v0.2.0) · [0.1.0](#nfp-v0.1.0) |
 | NLF — Never Lose Focus | [0.3.0](#nlf-v0.3.0) · [0.2.0](#nlf-v0.2.0) · [0.1.0](#nlf-v0.1.0) |
@@ -29,6 +29,12 @@ Tout ce qui a été ajouté, du plus récent au plus ancien.
 Menu de NCB → Rechercher une mise à jour : la nouvelle version est téléchargée depuis GitHub, vérifiée, puis lancée. Vos réglages restent. Pour être prévenu : Réglages → Général → Vérifier chaque jour, décoché par défaut.
 
 ![Ligne Mises à jour des Réglages : la case Vérifier chaque jour et le bouton Mettre à jour](../apps/ncb/ncb-macos/nouveautes/mise-a-jour.jpg)
+
+<a id="nff-v0.7.2"></a>
+
+### NFF 0.7.2 : Les images copiées sont en PNG
+
+« Copier » met maintenant un PNG dans le presse-papiers, comme les captures de macOS, au lieu d'un TIFF bien plus lourd. La qualité est la même.
 
 <a id="nff-v0.7.1"></a>
 

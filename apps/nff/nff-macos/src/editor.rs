@@ -1542,13 +1542,15 @@ fn copy_export() {
     let Some((image, size)) = exported() else {
         return;
     };
-    let ns_image = NSImage::initWithCGImage_size(NSImage::alloc(), &image, size);
     let pasteboard = objc2_app_kit::NSPasteboard::generalPasteboard();
-    pasteboard.clearContents();
-    let object: &objc2::runtime::ProtocolObject<dyn objc2_app_kit::NSPasteboardWriting> =
-        objc2::runtime::ProtocolObject::from_ref(&*ns_image);
-    pasteboard.writeObjects(&NSArray::from_slice(&[object]));
-    crate::app::with(|a| a.notify("Image annotée copiée"));
+    let copied = crate::capture::copy(&image, size, &pasteboard);
+    crate::app::with(|a| {
+        a.notify(if copied {
+            "Image annotée copiée"
+        } else {
+            "Copie impossible : image illisible"
+        });
+    });
 }
 
 /// ⌘S ou « Enregistrer » : le PNG annoté dans le dossier choisi.
