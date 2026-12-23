@@ -44,10 +44,7 @@ const FIRST_SECONDS: f64 = 20.0;
 const EVERY_SECONDS: f64 = 3600.0;
 
 enum Outcome {
-    Checked {
-        asked: bool,
-        found: Result<Option<Version>, String>,
-    },
+    Checked(Result<Option<Version>, String>),
     Prepared(Result<(), String>),
 }
 
@@ -64,6 +61,10 @@ struct State {
     /// Version plus récente que celle-ci, si on en connaît une.
     found: Cell<Option<Version>>,
     downloading: Cell<bool>,
+    /// L'utilisateur attend la réponse de la vérification en cours.
+    asked: Cell<bool>,
+    /// Mise à jour acceptée pendant une vérification : elle part juste après.
+    waiting: Cell<Option<Version>>,
 }
 
 thread_local! {
@@ -83,6 +84,8 @@ fn state(mtm: MainThreadMarker) -> std::rc::Rc<State> {
                     toast: Toast::new(mtm),
                     found: Cell::new(None),
                     downloading: Cell::new(false),
+                    asked: Cell::new(false),
+                    waiting: Cell::new(None),
                 })
             })
             .clone()
@@ -112,7 +115,7 @@ define_class!(
             tracing::info!(actif = on, "vérification quotidienne des mises à jour");
             if on {
                 // Il vient de l'activer : la première a lieu tout de suite.
-                check(false);
+                check();
             }
         }
     }
@@ -173,7 +176,7 @@ fn tick() {
     };
     let last = string(LAST).and_then(|t| t.parse().ok());
     if defaults().boolForKey(&ns(AUTOMATIC)) && release::is_due(last, now()) {
-        check(false);
+        check();
     }
     *state(mtm).timer.borrow_mut() = Some(system::after(EVERY_SECONDS, tick));
 }
@@ -221,20 +224,25 @@ fn refresh(state: &State) {
 
 /// Demandé par l'utilisateur : il aura toujours une réponse.
 fn look(mtm: MainThreadMarker) {
-    match state(mtm).found.get() {
+    let state = state(mtm);
+    if state.downloading.get() {
+        return;
+    }
+    match state.found.get() {
         Some(version) => propose(mtm, version),
         None => {
-            if check(true) {
-                state(mtm).toast.show("Recherche d'une mise à jour…");
-            }
+            // Une vérification automatique est peut-être déjà partie : elle répondra.
+            state.asked.set(true);
+            state.toast.show("Recherche d'une mise à jour…");
+            check();
         }
     }
 }
 
-/// Interroge GitHub dans un fil à part. Faux si c'est déjà en cours.
-fn check(asked: bool) -> bool {
+/// Interroge GitHub dans un fil à part, sauf si c'est déjà en cours.
+fn check() {
     if !available() || BUSY.swap(true, Ordering::SeqCst) {
-        return false;
+        return;
     }
     let (id, name) = (bundle_id(), bundle_name());
     let current = parse_version(&bundle_version());
@@ -246,9 +254,8 @@ fn check(asked: bool) -> bool {
                 // Un tag peut précéder de peu son DMG : ne pas l'annoncer trop tôt.
                 .filter(|v| download::is_ready(app, &name, *v))
         });
-        finish(Outcome::Checked { asked, found });
+        finish(Outcome::Checked(found));
     });
-    true
 }
 
 fn finish(outcome: Outcome) {
@@ -269,14 +276,21 @@ fn finished(mtm: MainThreadMarker, outcome: Outcome) {
     let state = state(mtm);
     let name = bundle_name();
     match outcome {
-        Outcome::Checked { asked, found } => {
+        Outcome::Checked(found) => {
+            let asked = state.asked.replace(false);
             tracing::info!(
                 ok = found.is_ok(),
                 nouvelle = matches!(found, Ok(Some(_))),
                 "mise à jour recherchée"
             );
-            if let Ok(version) = &found {
+            if found.is_ok() {
                 set_string(LAST, &now().to_string());
+            }
+            if let Some(version) = state.waiting.take() {
+                download(mtm, version);
+                return;
+            }
+            if let Ok(version) = &found {
                 state.found.set(*version);
                 refresh(&state);
             }
@@ -337,22 +351,32 @@ fn propose(mtm: MainThreadMarker, version: Version) {
         bundle_version()
     );
     if alert(mtm, &title, &message, &["Mettre à jour", "Plus tard"]) {
-        update(mtm, version, installed);
+        update(mtm, version);
     }
 }
 
-fn update(mtm: MainThreadMarker, version: Version, installed: String) {
-    if BUSY.swap(true, Ordering::SeqCst) {
+fn update(mtm: MainThreadMarker, version: Version) {
+    let state = state(mtm);
+    if state.downloading.replace(true) {
         return;
     }
-    let state = state(mtm);
-    let (id, name) = (bundle_id(), bundle_name());
-    state.downloading.set(true);
     refresh(&state);
     state.toast.show(&format!(
-        "Téléchargement de {name} {}…",
+        "Téléchargement de {} {}…",
+        bundle_name(),
         release::text(version)
     ));
+    download(mtm, version);
+}
+
+/// Télécharge dans un fil à part, ou juste après la vérification en cours.
+fn download(mtm: MainThreadMarker, version: Version) {
+    if BUSY.swap(true, Ordering::SeqCst) {
+        state(mtm).waiting.set(Some(version));
+        return;
+    }
+    let (id, name) = (bundle_id(), bundle_name());
+    let installed = NSBundle::mainBundle().bundlePath().to_string();
     tracing::info!("mise à jour téléchargée");
     std::thread::spawn(move || {
         let request = Request {

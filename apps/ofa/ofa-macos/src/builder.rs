@@ -190,7 +190,7 @@ impl Job {
                     if is_self {
                         Ok(())
                     } else {
-                        download::install(&installed)
+                        download::install(&installed, tool.bundle_id)
                     }
                 });
             let ok = result.is_ok();

@@ -598,7 +598,15 @@ impl App {
             return;
         };
         let tool = job.tool;
-        if job.cancelled {
+        // Annulée trop tard : l'outil est installé, on le dit et on le relance. OFA
+        // lui-même n'est encore que préparé : il s'abandonne.
+        if job.cancelled && (!ok || job.is_self) {
+            if ok && job.downloaded {
+                toolbox_kit::download::discard(&format!(
+                    "{}/{}.app",
+                    job.install_dir, tool.initials
+                ));
+            }
             self.toast
                 .show(&format!("Installation de {} annulée", tool.initials));
         } else if !ok {

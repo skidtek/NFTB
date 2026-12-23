@@ -131,12 +131,33 @@ fn text(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
 
+/// Erreur à l'ouverture de la base : son code seul. Le message complet contient le
+/// chemin du fichier, donc le nom du compte, et finirait dans le journal.
+fn open_error(error: rusqlite::Error) -> String {
+    error
+        .sqlite_error()
+        .map_or_else(|| "base illisible".to_owned(), text)
+}
+
+/// Réserve le dossier à son propriétaire : aucun autre compte du Mac n'y lit rien.
+fn keep_private(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    #[cfg(not(unix))]
+    let _ = dir;
+    Ok(())
+}
+
 impl Store {
     /// Ouvre (ou crée) l'historique dans `dir` : `history.sqlite` et `history/`.
     pub fn open(dir: &Path) -> Result<Self> {
         let folder = dir.join("history");
         std::fs::create_dir_all(&folder).map_err(text)?;
-        let db = Connection::open(dir.join("history.sqlite")).map_err(text)?;
+        keep_private(dir).map_err(text)?;
+        let db = Connection::open(dir.join("history.sqlite")).map_err(open_error)?;
         let version: i64 = db
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .map_err(text)?;
@@ -304,6 +325,20 @@ mod tests {
                 file,
             })
             .unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_history_is_private_and_errors_hide_its_path() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_store, dir) = store("private");
+        let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+        let broken = dir.join("compte-secret");
+        std::fs::create_dir_all(broken.join("history.sqlite")).unwrap();
+        let error = Store::open(&broken).err().unwrap();
+        assert!(!error.contains("compte-secret"), "{error}");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

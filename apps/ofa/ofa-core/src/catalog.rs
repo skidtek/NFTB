@@ -15,6 +15,9 @@ pub struct Tool {
     pub summary: &'static str,
     /// Schéma d'URL de pilotage (`nfp://…`).
     pub scheme: &'static str,
+    /// A au moins une version publiée sur GitHub. Sert tant que rien n'a été vérifié ;
+    /// à passer à vrai avec la première publication.
+    pub published: bool,
 }
 
 impl Tool {
@@ -47,6 +50,7 @@ pub const CATALOG: [Tool; 6] = [
         full_name: "Never Forget Meeting",
         summary: "Alerte plein écran avant chaque réunion, pour ne jamais en rater une.",
         scheme: "nfm",
+        published: true,
     },
     Tool {
         bundle_id: "com.skstudio.nfp",
@@ -54,6 +58,7 @@ pub const CATALOG: [Tool; 6] = [
         full_name: "Never Forget a Paste",
         summary: "Historique du presse-papiers : retrouver et recoller tout ce qui a été copié.",
         scheme: "nfp",
+        published: true,
     },
     Tool {
         bundle_id: "com.skstudio.nff",
@@ -61,6 +66,7 @@ pub const CATALOG: [Tool; 6] = [
         full_name: "Never Forget a Frame",
         summary: "Captures d'écran annotées, pipette et mesure au pixel, au même endroit.",
         scheme: "nff",
+        published: true,
     },
     Tool {
         bundle_id: "com.skstudio.ncb",
@@ -68,6 +74,7 @@ pub const CATALOG: [Tool; 6] = [
         full_name: "Never a Crowded Bar",
         summary: "Une barre des menus jamais encombrée : les icônes utiles visibles, les autres rangées.",
         scheme: "ncb",
+        published: true,
     },
     Tool {
         bundle_id: "com.skstudio.nls",
@@ -75,6 +82,7 @@ pub const CATALOG: [Tool; 6] = [
         full_name: "Never Lose Stats",
         summary: "L’état du Mac dans la barre des menus, à commencer par un voyant réseau.",
         scheme: "nls",
+        published: false,
     },
     Tool {
         bundle_id: "com.skstudio.nlf",
@@ -82,6 +90,7 @@ pub const CATALOG: [Tool; 6] = [
         full_name: "Never Lose Focus",
         summary: "Un minuteur de focus : chaque session terminée donne un fruit.",
         scheme: "nlf",
+        published: true,
     },
 ];
 
@@ -92,6 +101,7 @@ pub const SELF_TOOL: Tool = Tool {
     full_name: "One For All",
     summary: "Le lanceur : retrouve, pilote et met à jour les outils de la boîte.",
     scheme: "ofa",
+    published: true,
 };
 
 /// L'outil d'un identifiant de bundle, s'il est au catalogue.

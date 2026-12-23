@@ -77,8 +77,20 @@ pub fn place_problem(path: &str) -> Option<&'static str> {
 /// Où préparer la nouvelle app : à côté de l'ancienne, donc sur le même volume (un
 /// simple renommage l'échange). Ce nom ne finit pas par `.app` : macOS n'y voit pas
 /// une deuxième copie.
+/// Un nom par processus : OFA et l'app elle-même peuvent préparer la même mise à jour
+/// au même moment, sans effacer le travail de l'autre.
 pub fn staged_path(installed: &str) -> String {
-    format!("{installed}.new")
+    format!("{installed}{STAGED}{}", std::process::id())
+}
+
+const STAGED: &str = ".new-";
+
+/// `file` est-il une version préparée de l'app `app` (`NFF.app`), par ce processus ou
+/// un autre ?
+pub fn is_staged(file: &str, app: &str) -> bool {
+    file.strip_prefix(app)
+        .and_then(|rest| rest.strip_prefix(STAGED))
+        .is_some_and(|pid| !pid.is_empty() && pid.chars().all(|c| c.is_ascii_digit()))
 }
 
 fn quote(text: &str) -> String {
@@ -164,6 +176,23 @@ mod tests {
     }
 
     #[test]
+    fn each_process_prepares_its_own_copy() {
+        let staged = staged_path("/Applications/NFF.app");
+        let file = staged.strip_prefix("/Applications/").unwrap();
+        assert!(is_staged(file, "NFF.app"));
+        assert!(!staged.ends_with(".app"));
+        for other in [
+            "NFF.app",
+            "NFF.app.new",
+            "NFF.app.new-",
+            "NFF.app.new-x",
+            "NFP.app.new-1",
+        ] {
+            assert!(!is_staged(other, "NFF.app"), "{other}");
+        }
+    }
+
+    #[test]
     fn one_check_a_day() {
         assert!(is_due(None, 0));
         assert!(!is_due(Some(1000), 1000 + 86_399));
@@ -176,7 +205,7 @@ mod tests {
     fn swapping_replaces_or_restores() {
         let root = std::env::temp_dir().join(format!("tk-échange d'essai-{}", std::process::id()));
         let app = root.join("NFX.app");
-        let new = root.join("NFX.app.new");
+        let new = std::path::PathBuf::from(staged_path(&app.to_string_lossy()));
         let run = || {
             std::process::Command::new("/bin/sh")
                 .args(["-c", &swap_script(&app.to_string_lossy())])

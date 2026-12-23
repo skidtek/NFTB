@@ -76,7 +76,7 @@ copies() {
     mdfind "kMDItemCFBundleIdentifier == '$id'" 2>/dev/null || true
   } | awk '!seen[$0]++' | while IFS= read -r path; do
     case "$path" in
-      */target/release/* | */target/debug/* | */.Trash/* | */.Trashes/* | */Backups.backupdb/* | */.timemachine/*) continue ;;
+      */target/release/* | */target/debug/* | */.Trash/* | */.Trashes/* | */Backups.backupdb/* | */.timemachine/* | */AppTranslocation/*) continue ;;
       *"/$name.app") ;;
       *) continue ;;
     esac
@@ -130,8 +130,25 @@ echo "./scripts/bundle.sh $APP_ID"
 ./scripts/bundle.sh "$APP_ID"
 
 echo "pkill -x $EXECUTABLE"
-pkill -x "$EXECUTABLE" || true
-while pgrep -qx "$EXECUTABLE"; do sleep 0.2; done
+# Demandé comme ⌘Q, pour que l'app garde ce qui est en cours ; de force après 10 s.
+# Seulement cet utilisateur : un autre compte du Mac garde son app ouverte.
+running() { pgrep -qx -U "$(id -u)" "$EXECUTABLE"; }
+if running; then
+  osascript -l JavaScript -e 'ObjC.import("AppKit"); function run(a) {
+    const apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(a[0]);
+    for (let i = 0; i < apps.count; i++) apps.objectAtIndex(i).terminate;
+  }' "$(plist_value "$PLIST" CFBundleIdentifier)" >/dev/null 2>&1 || true
+  for _ in $(seq 50); do
+    if ! running; then break; fi
+    sleep 0.2
+  done
+  pkill -x -U "$(id -u)" "$EXECUTABLE" || true
+  for _ in $(seq 50); do
+    if ! running; then break; fi
+    sleep 0.2
+  done
+  if running; then fail "$NAME ne s'est pas fermé. Quittez-le, puis réessayez"; fi
+fi
 
 # Préparée à côté puis échangée : une copie ratée laisse l'ancienne app en place.
 mkdir -p "$DEST"

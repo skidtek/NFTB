@@ -122,16 +122,33 @@ pub enum StoreError {
     Io(std::io::Error),
 }
 
+/// Ce texte va dans le journal : le code de l'erreur, jamais le message complet, qui
+/// peut contenir le chemin de la base, donc le nom du compte.
 impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Sql(e) => write!(f, "base SQLite : {e}"),
+            Self::Sql(e) => match e.sqlite_error() {
+                Some(code) => write!(f, "base SQLite : {code}"),
+                None => write!(f, "base SQLite : donnée inattendue"),
+            },
             Self::Io(e) => write!(f, "fichier : {e}"),
         }
     }
 }
 
 impl std::error::Error for StoreError {}
+
+/// Réserve le dossier à son propriétaire : aucun autre compte du Mac n'y lit rien.
+fn keep_private(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    #[cfg(not(unix))]
+    let _ = dir;
+    Ok(())
+}
 
 impl From<rusqlite::Error> for StoreError {
     fn from(e: rusqlite::Error) -> Self {
@@ -242,6 +259,7 @@ impl Store {
     pub fn open(dir: &Path) -> Result<Self> {
         let blobs = dir.join("blobs");
         fs::create_dir_all(&blobs)?;
+        keep_private(dir)?;
         let conn = Connection::open(dir.join("nfp.sqlite"))?;
         Self::init(conn, blobs)
     }
@@ -747,6 +765,21 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.dir);
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_history_is_private_and_errors_hide_its_path() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = temp_store("private");
+        let mode = fs::metadata(&t.dir).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+        // Un dossier à la place de la base : SQLite refuse, sans dire où.
+        let dir = t.dir.join("compte-secret");
+        fs::create_dir_all(dir.join("nfp.sqlite")).unwrap();
+        let error = Store::open(&dir).err().unwrap().to_string();
+        assert!(error.starts_with("base SQLite"), "{error}");
+        assert!(!error.contains("compte-secret"), "{error}");
     }
 
     #[test]

@@ -264,7 +264,8 @@ pub fn short_path(path: &str, home: &str) -> String {
     }
 }
 
-/// Copie de compilation (`target/…`), corbeille ou sauvegarde : jamais l'app installée.
+/// Copie de compilation (`target/…`), corbeille, sauvegarde, ou copie provisoire de
+/// macOS (AppTranslocation) : jamais l'app installée.
 pub fn is_stray_copy(path: &str) -> bool {
     [
         "/target/release/",
@@ -273,6 +274,7 @@ pub fn is_stray_copy(path: &str) -> bool {
         "/.Trashes/",
         "/Backups.backupdb/",
         "/.timemachine/",
+        "/AppTranslocation/",
     ]
     .iter()
     .any(|part| path.contains(part))
@@ -507,6 +509,10 @@ mod tests {
             ["/Applications/NFM.app", "/Users/moi/Applications/NFM.app"]
         );
         assert!(is_stray_copy("/Users/moi/.Trash/NFM.app"));
+        // OFA ouvert sans avoir été rangé : on n'installe pas à côté de lui.
+        let moved = "/private/var/folders/a/T/AppTranslocation/B/d/OFA.app";
+        assert_eq!(install_dir(None, None, moved), SYSTEM_DIR);
+        assert_eq!(install_dir(None, None, ""), SYSTEM_DIR);
     }
 
     #[test]

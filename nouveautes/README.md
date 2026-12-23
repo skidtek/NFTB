@@ -6,15 +6,21 @@ Tout ce qui a été ajouté, du plus récent au plus ancien.
 
 | App | Versions |
 | --- | --- |
-| NCB — Never a Crowded Bar | [0.3.0](#ncb-v0.3.0) · [0.2.0](#ncb-v0.2.0) · [0.1.2](#ncb-v0.1.2) · [0.1.1](#ncb-v0.1.1) · [0.1.0](#ncb-v0.1.0) |
-| NFF — Never Forget a Frame | [0.7.0](#nff-v0.7.0) · [0.6.1](#nff-v0.6.1) · [0.6.0](#nff-v0.6.0) · [0.5.0](#nff-v0.5.0) · [0.4.0](#nff-v0.4.0) · [0.3.1](#nff-v0.3.1) · [0.3.0](#nff-v0.3.0) · [0.2.0](#nff-v0.2.0) · [0.1.0](#nff-v0.1.0) |
-| NFM — Never Forget Meeting | [0.5.0](#nfm-v0.5.0) · [0.4.0](#nfm-v0.4.0) · [0.3.0](#nfm-v0.3.0) · [0.2.0](#nfm-v0.2.0) · [0.1.0](#nfm-v0.1.0) |
-| NFP — Never Forget a Paste | [0.7.0](#nfp-v0.7.0) · [0.6.0](#nfp-v0.6.0) · [0.5.0](#nfp-v0.5.0) · [0.4.0](#nfp-v0.4.0) · [0.3.0](#nfp-v0.3.0) · [0.2.0](#nfp-v0.2.0) · [0.1.0](#nfp-v0.1.0) |
+| NCB — Never a Crowded Bar | [0.3.1](#ncb-v0.3.1) · [0.3.0](#ncb-v0.3.0) · [0.2.0](#ncb-v0.2.0) · [0.1.2](#ncb-v0.1.2) · [0.1.1](#ncb-v0.1.1) · [0.1.0](#ncb-v0.1.0) |
+| NFF — Never Forget a Frame | [0.7.1](#nff-v0.7.1) · [0.7.0](#nff-v0.7.0) · [0.6.1](#nff-v0.6.1) · [0.6.0](#nff-v0.6.0) · [0.5.0](#nff-v0.5.0) · [0.4.0](#nff-v0.4.0) · [0.3.1](#nff-v0.3.1) · [0.3.0](#nff-v0.3.0) · [0.2.0](#nff-v0.2.0) · [0.1.0](#nff-v0.1.0) |
+| NFM — Never Forget Meeting | [0.5.1](#nfm-v0.5.1) · [0.5.0](#nfm-v0.5.0) · [0.4.0](#nfm-v0.4.0) · [0.3.0](#nfm-v0.3.0) · [0.2.0](#nfm-v0.2.0) · [0.1.0](#nfm-v0.1.0) |
+| NFP — Never Forget a Paste | [0.7.1](#nfp-v0.7.1) · [0.7.0](#nfp-v0.7.0) · [0.6.0](#nfp-v0.6.0) · [0.5.0](#nfp-v0.5.0) · [0.4.0](#nfp-v0.4.0) · [0.3.0](#nfp-v0.3.0) · [0.2.0](#nfp-v0.2.0) · [0.1.0](#nfp-v0.1.0) |
 | NLF — Never Lose Focus | [0.3.0](#nlf-v0.3.0) · [0.2.0](#nlf-v0.2.0) · [0.1.0](#nlf-v0.1.0) |
-| OFA — One For All | [0.7.0](#ofa-v0.7.0) · [0.6.0](#ofa-v0.6.0) · [0.5.0](#ofa-v0.5.0) · [0.4.1](#ofa-v0.4.1) · [0.4.0](#ofa-v0.4.0) · [0.3.1](#ofa-v0.3.1) · [0.3.0](#ofa-v0.3.0) · [0.2.2](#ofa-v0.2.2) · [0.2.1](#ofa-v0.2.1) · [0.2.0](#ofa-v0.2.0) · [0.1.1](#ofa-v0.1.1) · [0.1.0](#ofa-v0.1.0) |
+| OFA — One For All | [0.7.1](#ofa-v0.7.1) · [0.7.0](#ofa-v0.7.0) · [0.6.0](#ofa-v0.6.0) · [0.5.0](#ofa-v0.5.0) · [0.4.1](#ofa-v0.4.1) · [0.4.0](#ofa-v0.4.0) · [0.3.1](#ofa-v0.3.1) · [0.3.0](#ofa-v0.3.0) · [0.2.2](#ofa-v0.2.2) · [0.2.1](#ofa-v0.2.1) · [0.2.0](#ofa-v0.2.0) · [0.1.1](#ofa-v0.1.1) · [0.1.0](#ofa-v0.1.0) |
 
 <!-- 2026-12-23 -->
 ## 23 décembre 2026
+
+<a id="ncb-v0.3.1"></a>
+
+### NCB 0.3.1 : Une réponse à chaque recherche de mise à jour
+
+« Rechercher une mise à jour… » répond maintenant à chaque clic, même si une vérification automatique est déjà en cours.
 
 <a id="ncb-v0.3.0"></a>
 
@@ -23,6 +29,12 @@ Tout ce qui a été ajouté, du plus récent au plus ancien.
 Menu de NCB → Rechercher une mise à jour : la nouvelle version est téléchargée depuis GitHub, vérifiée, puis lancée. Vos réglages restent. Pour être prévenu : Réglages → Général → Vérifier chaque jour, décoché par défaut.
 
 ![Ligne Mises à jour des Réglages : la case Vérifier chaque jour et le bouton Mettre à jour](../apps/ncb/ncb-macos/nouveautes/mise-a-jour.jpg)
+
+<a id="nff-v0.7.1"></a>
+
+### NFF 0.7.1 : Le texte en cours n'est plus perdu
+
+Si NFF quitte pendant que vous écrivez sur une capture, par exemple pour se mettre à jour, votre texte est gardé. L'historique des captures n'est plus lisible que par votre compte.
 
 <a id="nff-v0.7.0"></a>
 
@@ -54,6 +66,12 @@ Dans l'éditeur, le bouton Pivoter tourne l'image à droite (⌘R), ou à gauche
 
 ![Un graphique de travers, le bouton Pivoter, puis le même graphique à l'endroit](../apps/nff/nff-macos/nouveautes/rotation.jpg)
 
+<a id="nfm-v0.5.1"></a>
+
+### NFM 0.5.1 : Une réponse à chaque recherche de mise à jour
+
+« Rechercher une mise à jour… » répond maintenant à chaque clic, même si une vérification automatique est déjà en cours.
+
 <a id="nfm-v0.5.0"></a>
 
 ### NFM 0.5.0 : NFM se met à jour seul
@@ -62,6 +80,12 @@ Menu de NFM → Rechercher une mise à jour : la nouvelle version est téléchar
 
 ![Ligne Mises à jour des Réglages : la case Vérifier chaque jour et le bouton Mettre à jour](../apps/nfm/nfm-macos/nouveautes/mise-a-jour.jpg)
 
+<a id="nfp-v0.7.1"></a>
+
+### NFP 0.7.1 : L'historique réservé à votre compte
+
+Le dossier de l'historique n'est plus lisible que par vous, et le journal ne contient plus son emplacement en cas d'erreur. « Rechercher une mise à jour… » répond maintenant à chaque clic, même si une vérification automatique est déjà en cours.
+
 <a id="nfp-v0.7.0"></a>
 
 ### NFP 0.7.0 : NFP se met à jour seul
@@ -69,6 +93,12 @@ Menu de NFM → Rechercher une mise à jour : la nouvelle version est téléchar
 Menu de NFP → Rechercher une mise à jour : la nouvelle version est téléchargée depuis GitHub, vérifiée, puis lancée. Vos réglages restent. Pour être prévenu : Réglages → Général → Vérifier chaque jour, décoché par défaut.
 
 ![Ligne Mises à jour des Réglages : la case Vérifier chaque jour et le bouton Mettre à jour](../apps/nfp/nfp-macos/nouveautes/mise-a-jour.jpg)
+
+<a id="ofa-v0.7.1"></a>
+
+### OFA 0.7.1 : Des installations plus sûres
+
+OFA laisse chaque outil se fermer proprement avant de le remplacer, et une annulation trop tardive n'est plus annoncée à tort. Ouvert depuis son image disque, il installe les outils dans Applications.
 
 <a id="ofa-v0.7.0"></a>
 

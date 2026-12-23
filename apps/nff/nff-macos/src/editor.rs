@@ -364,6 +364,11 @@ fn number_control(mtm: MainThreadMarker, target: &EditorTarget) -> Retained<NSVi
     Retained::into_super(row)
 }
 
+/// Garde le texte en cours de saisie, avant de quitter.
+pub fn keep_text() {
+    with_editor(Editor::commit_text);
+}
+
 fn with_editor<R>(f: impl FnOnce(&mut Editor) -> R) -> Option<R> {
     EDITOR
         .try_with(|cell| {

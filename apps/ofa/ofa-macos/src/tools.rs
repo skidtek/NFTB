@@ -32,7 +32,18 @@ pub fn set_chosen_dir(path: Option<&str>) {
 
 /// Où iront les nouveaux outils.
 pub fn new_tools_dir() -> String {
-    build::install_dir(None, chosen_dir().as_deref(), &own_path())
+    build::install_dir(None, chosen_dir().as_deref(), &replaceable_own_path())
+}
+
+/// Chemin d'OFA s'il est dans un dossier où l'on peut installer ; vide sinon (ouvert
+/// depuis son DMG, par exemple) : les outils vont alors dans `/Applications`.
+fn replaceable_own_path() -> String {
+    let own = own_path();
+    if build::parent(&own).is_some_and(|dir| is_writable(&dir)) {
+        own
+    } else {
+        String::new()
+    }
 }
 
 /// Où installer ou mettre à jour cet outil. Une copie qu'on n'a pas le droit de
@@ -40,7 +51,11 @@ pub fn new_tools_dir() -> String {
 pub fn install_dir(tool: &Tool) -> String {
     let installed = app_path(tool.bundle_id)
         .filter(|path| build::parent(path).is_some_and(|dir| is_writable(&dir)));
-    build::install_dir(installed.as_deref(), chosen_dir().as_deref(), &own_path())
+    build::install_dir(
+        installed.as_deref(),
+        chosen_dir().as_deref(),
+        &replaceable_own_path(),
+    )
 }
 
 /// Peut-on écrire dans ce dossier ? S'il n'existe pas encore : son premier parent.

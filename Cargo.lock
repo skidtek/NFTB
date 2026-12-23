@@ -199,7 +199,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "ncb"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "ncb-macos",
 ]
@@ -225,7 +225,7 @@ dependencies = [
 
 [[package]]
 name = "nff"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "nff-macos",
 ]
@@ -258,7 +258,7 @@ dependencies = [
 
 [[package]]
 name = "nfm"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "nfm-macos",
 ]
@@ -287,7 +287,7 @@ dependencies = [
 
 [[package]]
 name = "nfp"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "nfp-macos",
 ]
@@ -599,7 +599,7 @@ dependencies = [
 
 [[package]]
 name = "ofa"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "ofa-macos",
 ]

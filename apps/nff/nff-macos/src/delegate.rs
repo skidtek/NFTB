@@ -38,6 +38,12 @@ define_class!(
             tracing::info!("icône de barre des menus prête");
         }
 
+        // Mise à jour, ⌘Q, fermeture de session : un texte en cours de saisie est gardé.
+        #[unsafe(method(applicationWillTerminate:))]
+        fn will_terminate(&self, _notification: &NSNotification) {
+            crate::editor::keep_text();
+        }
+
         // NFF relancé alors qu'il tourne (Finder, OFA) : ses Réglages, seul accès
         // quand l'icône est masquée.
         #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]

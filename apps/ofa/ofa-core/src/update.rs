@@ -330,16 +330,15 @@ pub fn matches(tool: &Tool, query: &str) -> bool {
 
 /// Outils ni installés, ni publiés, ni présents dans le dossier source : OFA ne
 /// pourrait pas les installer, il ne les propose donc pas. Rend leurs identifiants de
-/// bundle. Rien de connu (jamais vérifié) : rien à en conclure, la liste est vide.
+/// bundle. Rien de connu (jamais vérifié) : le catalogue dit ce qui est publié.
 pub fn absent(cards: &[Card]) -> Vec<&'static str> {
     let known =
         |c: &Card| c.source.version.is_some() || c.source.can_fetch && c.source.published.is_some();
-    if !cards.iter().any(known) {
-        return Vec::new();
-    }
+    let checked = cards.iter().any(known);
+    let offered = |c: &Card| if checked { known(c) } else { c.tool.published };
     cards
         .iter()
-        .filter(|c| !c.state.is_installed() && !known(c) && c.build.is_none())
+        .filter(|c| !c.state.is_installed() && !offered(c) && c.build.is_none())
         .map(|c| c.tool.bundle_id)
         .collect()
 }
@@ -561,10 +560,10 @@ mod tests {
             Some("0.6.0"),
         );
         assert_eq!(new.version_label(), "v0.6.0");
-        // Pas encore publié : pas proposé, sauf si on ne sait rien de GitHub.
+        // Pas encore publié : jamais proposé, même avant la première vérification.
         let secret = make("com.skstudio.nls", ToolState::NotInstalled, None, None);
         assert_eq!(absent(&[old, new, secret.clone()]), ["com.skstudio.nls"]);
-        assert!(absent(&[secret]).is_empty());
+        assert_eq!(absent(&[secret]), ["com.skstudio.nls"]);
     }
 
     #[test]
@@ -633,10 +632,10 @@ mod tests {
         // Installé à la main, il garde sa carte.
         cards[2].state = ToolState::Stopped;
         assert!(absent(&cards).is_empty());
-        // Dépôt introuvable : le catalogue reste entier.
+        // Dépôt introuvable : le catalogue, sans ce qui n'est pas publié.
         cards[2].state = ToolState::NotInstalled;
         cards.iter_mut().for_each(|c| c.source = Source::default());
-        assert!(absent(&cards).is_empty());
+        assert_eq!(absent(&cards), ["com.skstudio.nls"]);
     }
 
     #[test]

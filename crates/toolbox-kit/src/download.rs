@@ -11,6 +11,9 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
+use objc2_app_kit::NSRunningApplication;
+use objc2_foundation::NSString;
+
 use crate::release::{self, Version};
 
 /// Message d'une annulation demandée par l'utilisateur.
@@ -154,11 +157,41 @@ pub fn prepare(
     progress: &dyn Fn(Step),
 ) -> Result<(), String> {
     let staged = PathBuf::from(release::staged_path(request.installed));
+    clean_abandoned(request.installed);
     let result = prepare_in(request, &staged, cancel, progress);
     if result.is_err() {
         let _ = fs::remove_dir_all(&staged);
     }
     result
+}
+
+/// Abandonne une version préparée qui ne servira pas.
+pub fn discard(installed: &str) {
+    let _ = fs::remove_dir_all(release::staged_path(installed));
+}
+
+/// Versions préparées par un processus quitté en route : effacées une heure après,
+/// pour ne jamais toucher à celle qu'un autre est en train d'installer.
+fn clean_abandoned(installed: &str) {
+    use std::os::unix::fs::MetadataExt;
+    let path = Path::new(installed);
+    let (Some(parent), Some(app)) = (path.parent(), path.file_name()) else {
+        return;
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    for entry in fs::read_dir(parent).into_iter().flatten().flatten() {
+        let staged =
+            release::is_staged(&entry.file_name().to_string_lossy(), &app.to_string_lossy());
+        if staged
+            && entry
+                .metadata()
+                .is_ok_and(|m| m.is_dir() && now - m.ctime() > 3600)
+        {
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
 }
 
 fn prepare_in(
@@ -272,29 +305,41 @@ fn plist(app: &Path, key: &str) -> Option<String> {
 }
 
 /// Met en place la version préparée d'une *autre* app, après l'avoir fait quitter.
-pub fn install(installed: &str) -> Result<(), String> {
-    let staged = PathBuf::from(release::staged_path(installed));
-    let executable = plist(&staged, "CFBundleExecutable").ok_or_else(cannot_write)?;
-    let running = || run(Command::new("/usr/bin/pgrep").args(["-qx", &executable]));
-    if running() {
-        run(Command::new("/usr/bin/pkill").args(["-x", &executable]));
-        for _ in 0..50 {
-            if !running() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(200));
-        }
-        if running() {
-            let _ = fs::remove_dir_all(&staged);
-            return Err("L'app ne s'est pas fermée. Quittez-la, puis réessayez.".into());
-        }
+pub fn install(installed: &str, bundle_id: &str) -> Result<(), String> {
+    if !quit(bundle_id) {
+        discard(installed);
+        return Err("L'app ne s'est pas fermée. Quittez-la, puis réessayez.".into());
     }
     if run(Command::new("/bin/sh").args(["-c", &release::swap_script(installed)])) {
         Ok(())
     } else {
-        let _ = fs::remove_dir_all(&staged);
+        discard(installed);
         Err(cannot_write())
     }
+}
+
+/// Demande à l'app de quitter, comme ⌘Q : elle garde ce qui était en cours. Seulement
+/// dans cette session du Mac. Faux si elle tourne encore au bout de 10 s.
+fn quit(bundle_id: &str) -> bool {
+    let running = NSRunningApplication::runningApplicationsWithBundleIdentifier(
+        &NSString::from_str(bundle_id),
+    );
+    let pids: Vec<i32> = running
+        .iter()
+        .map(|app| {
+            app.terminate();
+            app.processIdentifier()
+        })
+        .filter(|pid| *pid > 0)
+        .collect();
+    let alive = |pid: &i32| run(Command::new("/bin/kill").args(["-0", &pid.to_string()]));
+    for _ in 0..50 {
+        if !pids.iter().any(alive) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    !pids.iter().any(alive)
 }
 
 /// Lance le script qui remplacera l'app en cours par la version préparée, une fois
