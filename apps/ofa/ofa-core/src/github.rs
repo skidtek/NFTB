@@ -9,19 +9,15 @@ use crate::update::Version;
 /// La version la plus récente de chaque outil (clé : sigle en minuscules).
 pub type Published = BTreeMap<String, Version>;
 
-/// Lit la sortie de `git ls-remote --tags` : `<sha>\trefs/tags/nfm-v0.1.0`.
-/// Un tag qui ne suit pas `<app>-vX.Y.Z` est ignoré.
+/// Lit la liste des tags (réponse de GitHub, ou `git ls-remote`) : tout ce qui suit
+/// `refs/tags/`. Un tag qui ne suit pas `<app>-vX.Y.Z` est ignoré.
 pub fn parse_tags(output: &str) -> Published {
     let mut published = Published::new();
-    for line in output.lines() {
-        let Some(tag) = line
-            .split('\t')
-            .nth(1)
-            .and_then(|r| r.trim().strip_prefix("refs/tags/"))
-        else {
-            continue;
-        };
-        let tag = tag.strip_suffix("^{}").unwrap_or(tag);
+    for rest in output.split("refs/tags/").skip(1) {
+        let tag = rest
+            .split(|c: char| c.is_whitespace() || matches!(c, '"' | '^'))
+            .next()
+            .unwrap_or_default();
         let Some((app, version)) = tag.split_once("-v") else {
             continue;
         };
@@ -61,6 +57,41 @@ pub fn is_public_remote(url: &str) -> bool {
     let url = url.trim().trim_end_matches('/');
     let url = url.strip_suffix(".git").unwrap_or(url);
     url.eq_ignore_ascii_case(SOURCE_URL)
+}
+
+/// D'où viennent les outils (réglage `installFrom`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Origin {
+    /// Les apps prêtes à l'emploi, téléchargées une par une.
+    #[default]
+    Download,
+    /// Le dossier source, compilé sur ce Mac.
+    Source,
+}
+
+impl Origin {
+    pub const ALL: [Self; 2] = [Self::Download, Self::Source];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Download => "download",
+            Self::Source => "source",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Download => "GitHub, apps prêtes à l'emploi",
+            Self::Source => "Le code source, compilé sur ce Mac",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|o| o.code() == code)
+            .unwrap_or_default()
+    }
 }
 
 /// Fréquence des vérifications (réglage `checkInterval`).

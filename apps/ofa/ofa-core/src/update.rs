@@ -60,15 +60,17 @@ pub struct Installed {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Source {
     pub version: Option<Version>,
-    /// Commits plus récents que celui de l'app installée, pour cette app et le
-    /// code partagé (`None` : inconnu — commit absent ou dépôt illisible).
+    /// Commits de cette app plus récents que celui de l'app installée (`None` :
+    /// inconnu — commit absent ou dépôt illisible). Le code partagé ne compte pas :
+    /// il lierait les mises à jour des apps entre elles.
     pub changes: Option<u32>,
     /// Date du dernier commit de l'app (secondes Unix), pour le tri.
     pub last_change: Option<i64>,
-    /// Version publiée sur GitHub, si l'utilisateur a activé cette vérification.
+    /// Version publiée sur GitHub, d'après la dernière vérification.
     pub published: Option<Version>,
-    /// Le dossier source est un clone de NFTB : `git pull` peut la récupérer.
-    pub can_pull: bool,
+    /// OFA peut installer cette version publiée : en la téléchargeant, ou avec
+    /// `git pull` si le dossier source est un clone de NFTB.
+    pub can_fetch: bool,
 }
 
 /// Une mise à jour disponible.
@@ -115,7 +117,7 @@ pub fn compare(installed: &Installed, source: &Source) -> Option<Update> {
         }
         _ => None,
     };
-    if source.can_pull && published.is_some() {
+    if source.can_fetch && published.is_some() {
         return published;
     }
     local_update(installed, source).or(published)
@@ -168,19 +170,19 @@ impl Card {
         }
     }
 
-    /// OFA peut-il faire cette mise à jour lui-même ? Une version publiée demande un
-    /// clone de NFTB ; sinon la carte renvoie vers GitHub.
+    /// OFA peut-il faire cette mise à jour lui-même ? Sinon (dossier source qui n'est
+    /// pas un clone de NFTB) la carte renvoie vers GitHub.
     pub fn can_update(&self) -> bool {
         match self.update {
-            Some(Update::Published { .. }) => self.source.can_pull,
+            Some(Update::Published { .. }) => self.source.can_fetch,
             Some(_) => true,
             None => false,
         }
     }
 
-    /// La mise à jour passe par `git pull` avant de compiler.
-    pub fn needs_pull(&self) -> bool {
-        matches!(self.update, Some(Update::Published { .. })) && self.source.can_pull
+    /// La mise à jour vient de GitHub.
+    pub fn needs_fetch(&self) -> bool {
+        matches!(self.update, Some(Update::Published { .. })) && self.source.can_fetch
     }
 
     /// La version à montrer en en-tête : installée, sinon celle du dépôt.
@@ -188,7 +190,11 @@ impl Card {
         match (&self.update, self.installed.version, self.source.version) {
             (Some(update), installed, _) => update.header(installed),
             (None, Some(v), _) | (None, None, Some(v)) => format!("v{v}"),
-            (None, None, None) => String::new(),
+            (None, None, None) => self
+                .source
+                .published
+                .map(|v| format!("v{v}"))
+                .unwrap_or_default(),
         }
     }
 
@@ -322,16 +328,18 @@ pub fn matches(tool: &Tool, query: &str) -> bool {
         .all(|word| haystack.contains(word))
 }
 
-/// Outils ni installés ni présents dans le dépôt source (pas encore publiés) : OFA ne
-/// pourrait pas les compiler, il ne les propose donc pas. Rend leurs identifiants de
-/// bundle. Dépôt introuvable : rien à en conclure, la liste est vide.
+/// Outils ni installés, ni publiés, ni présents dans le dossier source : OFA ne
+/// pourrait pas les installer, il ne les propose donc pas. Rend leurs identifiants de
+/// bundle. Rien de connu (jamais vérifié) : rien à en conclure, la liste est vide.
 pub fn absent(cards: &[Card]) -> Vec<&'static str> {
-    if cards.iter().all(|c| c.source.version.is_none()) {
+    let known =
+        |c: &Card| c.source.version.is_some() || c.source.can_fetch && c.source.published.is_some();
+    if !cards.iter().any(known) {
         return Vec::new();
     }
     cards
         .iter()
-        .filter(|c| !c.state.is_installed() && c.source.version.is_none() && c.build.is_none())
+        .filter(|c| !c.state.is_installed() && !known(c) && c.build.is_none())
         .map(|c| c.tool.bundle_id)
         .collect()
 }
@@ -387,27 +395,18 @@ pub fn untracked(cards: &[Card]) -> Vec<&'static str> {
         .collect()
 }
 
-/// Ce qui a été vérifié sur GitHub.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GitHubCheck {
-    Disabled,
-    Done,
-    Unreachable,
-}
-
 /// Réponse à « Vérifier » (↻) : toujours un résultat, même s'il n'y a rien de neuf.
-pub fn check_summary(count: usize, github: GitHubCheck) -> String {
+pub fn check_summary(count: usize, reached: bool) -> String {
     let found = match count {
         0 => "Aucune mise à jour détectée".to_owned(),
         1 => "1 mise à jour disponible".to_owned(),
         n => format!("{n} mises à jour disponibles"),
     };
-    let scope = match github {
-        GitHubCheck::Disabled => "dépôt local seul, GitHub désactivé",
-        GitHubCheck::Done => "dépôt local et GitHub vérifiés",
-        GitHubCheck::Unreachable => "GitHub injoignable, dépôt local seul",
-    };
-    format!("{found} — {scope}")
+    if reached {
+        found
+    } else {
+        format!("GitHub injoignable — {}", found.to_lowercase())
+    }
 }
 
 #[cfg(test)]
@@ -481,10 +480,10 @@ mod tests {
             version: Some(v("0.1.0")),
             commit: None,
         };
-        let source = |published: &str, can_pull, changes| Source {
+        let source = |published: &str, can_fetch, changes| Source {
             version: Some(v("0.1.0")),
             published: Some(v(published)),
-            can_pull,
+            can_fetch,
             changes,
             ..Source::default()
         };
@@ -509,28 +508,70 @@ mod tests {
             compare(&installed, &ahead),
             Some(Update::Version { .. })
         ));
-        let card = |can_pull| {
+        let card = |can_fetch| {
             Card::new(
                 find("com.skstudio.nfm").unwrap(),
                 ToolState::Running,
                 installed.clone(),
-                source("0.2.0", can_pull, None),
+                source("0.2.0", can_fetch, None),
             )
         };
-        assert!(card(true).can_update() && card(true).needs_pull());
-        assert!(!card(false).can_update() && !card(false).needs_pull());
+        assert!(card(true).can_update() && card(true).needs_fetch());
+        assert!(!card(false).can_update() && !card(false).needs_fetch());
         assert_eq!(update_count(&[card(false)]), 1);
         assert_eq!(updatable_count(&[card(false), card(true)]), 1);
     }
 
     #[test]
-    fn a_check_always_answers() {
-        assert_eq!(
-            check_summary(0, GitHubCheck::Disabled),
-            "Aucune mise à jour détectée — dépôt local seul, GitHub désactivé"
+    fn downloads_need_no_source_folder() {
+        let make = |id, state, installed: Option<&str>, published: Option<&str>| {
+            Card::new(
+                find(id).unwrap(),
+                state,
+                Installed {
+                    version: installed.map(v),
+                    commit: None,
+                },
+                Source {
+                    published: published.map(v),
+                    can_fetch: true,
+                    ..Source::default()
+                },
+            )
+        };
+        let old = make(
+            "com.skstudio.nfm",
+            ToolState::Running,
+            Some("0.1.0"),
+            Some("0.2.0"),
         );
-        assert!(check_summary(1, GitHubCheck::Done).starts_with("1 mise à jour disponible"));
-        assert!(check_summary(2, GitHubCheck::Unreachable).contains("injoignable"));
+        assert!(old.can_update() && old.needs_fetch());
+        // Le Mac est en avance sur GitHub : rien à proposer.
+        let ahead = make(
+            "com.skstudio.nff",
+            ToolState::Running,
+            Some("0.6.1"),
+            Some("0.4.0"),
+        );
+        assert_eq!(ahead.update, None);
+        let new = make(
+            "com.skstudio.nfp",
+            ToolState::NotInstalled,
+            None,
+            Some("0.6.0"),
+        );
+        assert_eq!(new.version_label(), "v0.6.0");
+        // Pas encore publié : pas proposé, sauf si on ne sait rien de GitHub.
+        let secret = make("com.skstudio.nls", ToolState::NotInstalled, None, None);
+        assert_eq!(absent(&[old, new, secret.clone()]), ["com.skstudio.nls"]);
+        assert!(absent(&[secret]).is_empty());
+    }
+
+    #[test]
+    fn a_check_always_answers() {
+        assert_eq!(check_summary(0, true), "Aucune mise à jour détectée");
+        assert_eq!(check_summary(1, true), "1 mise à jour disponible");
+        assert!(check_summary(2, false).contains("injoignable"));
         let unknown = card("com.skstudio.nfp", ToolState::Running, None, 0);
         let absent = card("com.skstudio.nff", ToolState::NotInstalled, None, 0);
         assert_eq!(untracked(&[unknown, absent]), ["NFP"]);

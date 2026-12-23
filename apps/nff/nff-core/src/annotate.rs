@@ -85,6 +85,31 @@ impl Frame {
     }
 }
 
+/// Un quart de tour de l'image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Turn {
+    Left,
+    Right,
+}
+
+impl Turn {
+    /// Où va le point `p` d'une image de `width` × `height`.
+    fn point(self, p: Point, width: f64, height: f64) -> Point {
+        match self {
+            Self::Right => Point::new(height - p.y, p.x),
+            Self::Left => Point::new(p.y, width - p.x),
+        }
+    }
+
+    /// Où va un cadre : il reste droit, largeur et hauteur échangées.
+    pub fn frame(self, f: Frame, width: f64, height: f64) -> Frame {
+        Frame::between(
+            self.point(Point::new(f.x, f.y), width, height),
+            self.point(f.corner(), width, height),
+        )
+    }
+}
+
 /// Couleur RGBA, composantes de 0 à 1 (sRGB).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Rgba {
@@ -337,6 +362,40 @@ impl Item {
         }
     }
 
+    /// Suit un quart de tour de l'image (`width` × `height` : sa taille d'avant).
+    /// Textes et pastilles changent de place mais restent droits, donc lisibles.
+    fn turn(&mut self, turn: Turn, width: f64, height: f64) {
+        let bounds = self.bounds();
+        match &mut self.shape {
+            Shape::Arrow { from, to } | Shape::Line { from, to } => {
+                *from = turn.point(*from, width, height);
+                *to = turn.point(*to, width, height);
+            }
+            Shape::Rect { frame, .. }
+            | Shape::Ellipse { frame, .. }
+            | Shape::Blur { frame, .. } => *frame = turn.frame(*frame, width, height),
+            Shape::Text { origin, .. } => {
+                let center = Point::new(
+                    bounds.x + bounds.width / 2.0,
+                    bounds.y + bounds.height / 2.0,
+                );
+                let center = turn.point(center, width, height);
+                // Près d'un bord, un texte resté droit déborderait : on le ramène.
+                let within = |at: f64, size: f64, room: f64| at.min(room - size).max(0.0);
+                *origin = Point::new(
+                    within(center.x - bounds.width / 2.0, bounds.width, height),
+                    within(center.y - bounds.height / 2.0, bounds.height, width),
+                );
+            }
+            Shape::Highlight { points } => {
+                for p in points {
+                    *p = turn.point(*p, width, height);
+                }
+            }
+            Shape::Number { center, .. } => *center = turn.point(*center, width, height),
+        }
+    }
+
     /// Redimensionne en tirant le coin en bas à droite (ou la pointe d'une flèche).
     pub fn resize_to(&mut self, corner: Point) {
         match &mut self.shape {
@@ -374,13 +433,18 @@ pub fn arrow_head(from: Point, to: Point, width: f64) -> [Point; 3] {
     [to, back(angle - spread), back(angle + spread)]
 }
 
-/// Le document : taille de l'image (points), annotations, recadrage.
+/// Le document : taille de l'image telle qu'affichée (points), annotations,
+/// recadrage, rotation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Document {
     pub width: f64,
     pub height: f64,
     pub items: Vec<Item>,
     pub crop: Option<Frame>,
+    /// Quarts de tour vers la droite depuis l'image d'origine, de 0 à 3 (0 pour
+    /// les projets d'avant la rotation). Tout le reste est dans le repère tourné.
+    #[serde(default)]
+    pub turns: u8,
 }
 
 impl Document {
@@ -390,7 +454,22 @@ impl Document {
             height,
             items: Vec::new(),
             crop: None,
+            turns: 0,
         }
+    }
+
+    /// Tourne l'image d'un quart de tour, avec ses annotations et son recadrage.
+    pub fn rotate(&mut self, turn: Turn) {
+        let (width, height) = (self.width, self.height);
+        for item in &mut self.items {
+            item.turn(turn, width, height);
+        }
+        self.crop = self.crop.map(|c| turn.frame(c, width, height));
+        (self.width, self.height) = (height, width);
+        self.turns = match turn {
+            Turn::Right => self.turns + 1,
+            Turn::Left => self.turns + 3,
+        } % 4;
     }
 
     /// L'objet le plus au-dessus sous `p`.
@@ -791,6 +870,104 @@ mod tests {
         assert_eq!(doc.items[0].bounds().x, 100.0);
         doc.items[0].resize_to(Point::new(300.0, 150.0));
         assert_eq!(doc.items[0].bounds().width, 200.0);
+    }
+
+    #[test]
+    fn a_quarter_turn_moves_everything_with_the_image() {
+        let mut doc = Document::new(200.0, 100.0);
+        doc.items.push(rect(10.0, 20.0));
+        doc.items.push(Item {
+            shape: Shape::Arrow {
+                from: Point::new(0.0, 0.0),
+                to: Point::new(200.0, 0.0),
+            },
+            color: Rgba::RED,
+            width: 4.0,
+        });
+        doc.crop = Some(Frame {
+            x: 0.0,
+            y: 0.0,
+            width: 100.0,
+            height: 40.0,
+        });
+        doc.rotate(Turn::Right);
+        assert_eq!((doc.width, doc.height, doc.turns), (100.0, 200.0, 1));
+        // Le haut de l'image passe à droite.
+        let b = doc.items[0].bounds();
+        assert_eq!((b.x, b.y, b.width, b.height), (50.0, 10.0, 30.0, 50.0));
+        assert_eq!(
+            doc.items[1].shape,
+            Shape::Arrow {
+                from: Point::new(100.0, 0.0),
+                to: Point::new(100.0, 200.0),
+            }
+        );
+        let c = doc.crop.unwrap();
+        assert_eq!((c.x, c.y, c.width, c.height), (60.0, 0.0, 40.0, 100.0));
+    }
+
+    #[test]
+    fn left_undoes_right_and_four_turns_come_back() {
+        let mut doc = Document::new(400.0, 300.0);
+        doc.items.push(rect(10.0, 20.0));
+        doc.items.push(Item {
+            shape: Shape::Text {
+                origin: Point::new(150.0, 140.0),
+                text: "Bonjour".into(),
+                size: 18.0,
+            },
+            color: Rgba::RED,
+            width: 4.0,
+        });
+        doc.items.push(Item {
+            shape: Shape::Number {
+                center: Point::new(30.0, 40.0),
+                value: 1,
+                series: 0,
+            },
+            color: Rgba::RED,
+            width: 4.0,
+        });
+        let close = |a: &Document, b: &Document| {
+            assert_eq!((a.width, a.height, a.turns), (b.width, b.height, b.turns));
+            for (x, y) in a.items.iter().zip(&b.items) {
+                let (x, y) = (x.bounds(), y.bounds());
+                assert!((x.x - y.x).abs() < 1e-9 && (x.y - y.y).abs() < 1e-9);
+                assert!((x.width - y.width).abs() < 1e-9);
+            }
+        };
+        let start = doc.clone();
+        doc.rotate(Turn::Right);
+        doc.rotate(Turn::Left);
+        close(&doc, &start);
+        for _ in 0..4 {
+            doc.rotate(Turn::Left);
+        }
+        close(&doc, &start);
+    }
+
+    #[test]
+    fn a_text_near_an_edge_stays_inside_after_a_turn() {
+        let mut doc = Document::new(600.0, 200.0);
+        doc.items.push(Item {
+            shape: Shape::Text {
+                origin: Point::new(5.0, 170.0),
+                text: "Au bord".into(),
+                size: 20.0,
+            },
+            color: Rgba::RED,
+            width: 4.0,
+        });
+        doc.rotate(Turn::Right);
+        let b = doc.items[0].bounds();
+        assert!(b.x >= 0.0 && b.y >= 0.0);
+        assert!(b.x + b.width <= doc.width && b.y + b.height <= doc.height);
+    }
+
+    #[test]
+    fn projects_saved_before_rotation_still_open() {
+        let doc = Document::from_json(r#"{"width":10.0,"height":20.0,"crop":null,"items":[]}"#);
+        assert_eq!(doc.expect("ancien projet lisible").turns, 0);
     }
 
     #[test]

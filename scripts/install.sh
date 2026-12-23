@@ -142,6 +142,12 @@ rm -rf "${DEST:?}/${NAME:?}.app"
 mv "$APP.new" "$APP"
 echo "$NAME installé → $APP"
 
+# Pas de deuxième copie : macOS pourrait lancer celle de compilation à l'ouverture de
+# session, à la place de l'app installée (c'est arrivé à NFP).
+LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+if [ -x "$LSREGISTER" ]; then "$LSREGISTER" -u "$PWD/target/release/$NAME.app" 2>/dev/null || true; fi
+rm -rf "target/release/${NAME:?}.app"
+
 if [ "$OPEN" -eq 1 ]; then
   if [ -n "${INSTALL_DIR:-}" ]; then
     defaults write "$DOMAIN" "$KEY" -string "$DEST"

@@ -120,6 +120,7 @@ pub fn fill(
         Some(sel!(openWhatsNew:)),
         "",
     ));
+    menu.addItem(&toolbox_kit::updates::menu_item(mtm));
     menu.addItem(&menu_item(mtm, "Réglages…", Some(sel!(openSettings:)), ","));
     menu.addItem(&menu_item(
         mtm,

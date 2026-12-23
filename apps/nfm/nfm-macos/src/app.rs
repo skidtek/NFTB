@@ -164,6 +164,7 @@ impl App {
         let existing_user = app.access.get() != Access::NotDetermined;
         app.start();
         whats_new::show_after_update(mtm, news::NOTES, existing_user);
+        toolbox_kit::updates::start(mtm);
     }
 
     fn start(&self) {

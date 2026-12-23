@@ -14,7 +14,13 @@ pub struct WindowInfo {
     pub id: u32,
     /// Cadre en points, coordonnées AppKit globales.
     pub rect: Rect,
+    /// Un menu ouvert : il se ferme dès qu'on clique ailleurs, on ne peut le prendre
+    /// que dans l'écran figé.
+    pub menu: bool,
 }
+
+/// Niveau des menus ouverts (`kCGPopUpMenuWindowLevel`).
+const MENU_LEVEL: f64 = 101.0;
 
 fn number(dict: &NSDictionary<NSString, AnyObject>, key: &str) -> Option<f64> {
     dict.objectForKey(&NSString::from_str(key))?
@@ -25,6 +31,13 @@ fn number(dict: &NSDictionary<NSString, AnyObject>, key: &str) -> Option<f64> {
 
 /// Les fenêtres des apps (niveau normal), hors NFF, de l'avant vers l'arrière.
 pub fn on_screen(main_height: f64) -> Vec<WindowInfo> {
+    let mut windows = with_menus(main_height);
+    windows.retain(|w| !w.menu);
+    windows
+}
+
+/// Les mêmes, précédées des menus ouverts.
+pub fn with_menus(main_height: f64) -> Vec<WindowInfo> {
     let options =
         CGWindowListOption::OptionOnScreenOnly | CGWindowListOption::ExcludeDesktopElements;
     let Some(list) = CGWindowListCopyWindowInfo(options, 0) else {
@@ -38,9 +51,9 @@ pub fn on_screen(main_height: f64) -> Vec<WindowInfo> {
     array
         .iter()
         .filter_map(|window: Retained<NSDictionary<NSString, AnyObject>>| {
-            if number(&window, "kCGWindowLayer")? != 0.0
-                || number(&window, "kCGWindowOwnerPID")? == own_pid
-            {
+            let level = number(&window, "kCGWindowLayer")?;
+            let menu = level == MENU_LEVEL;
+            if (level != 0.0 && !menu) || number(&window, "kCGWindowOwnerPID")? == own_pid {
                 return None;
             }
             if number(&window, "kCGWindowAlpha").unwrap_or(1.0) <= 0.0 {
@@ -62,6 +75,7 @@ pub fn on_screen(main_height: f64) -> Vec<WindowInfo> {
             (cg.width >= 40.0 && cg.height >= 30.0).then(|| WindowInfo {
                 id: number(&window, "kCGWindowNumber").unwrap_or(0.0) as u32,
                 rect: cg.flipped(main_height),
+                menu,
             })
         })
         .collect()

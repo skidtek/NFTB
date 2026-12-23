@@ -208,7 +208,8 @@ Signature de code stable indispensable, comme pour les autres apps : sans elle, 
 
 **Confidentialité**
 
-- Aucune requête réseau, aucune télémétrie : « Aucune donnée n'est collectée ».
+- Mises à jour (`toolbox_kit::updates`) : l'app lit la liste de **ses propres** versions sur GitHub, à la demande (menu, Réglages) ou chaque jour si `checkUpdates` est coché (décoché par défaut), télécharge son DMG, vérifie la signature « SKStudio Dev » et le numéro, puis se remplace et se relance. Rien n'est envoyé sur l'utilisateur. Ni OFA ni les autres apps n'interviennent. Retiré d'une version App Store (feature `app-store`).
+- Aucune autre requête réseau, aucune télémétrie : « Aucune donnée n'est collectée ».
 - Les captures d'icônes restent en mémoire, ne sont jamais écrites sur disque et ne couvrent que la barre des menus, jamais le reste de l'écran.
 - Les logs ne contiennent que des identifiants d'apps et des positions.
 
@@ -276,7 +277,7 @@ Spécification complète : docs/SPEC.md. En cas de doute, la spec gagne ; sinon,
 - Tout code macOS réutilisable va dans crates/toolbox-kit, pas dans ncb-macos.
 - Tout `unsafe` reste dans ncb-macos ou toolbox-kit, chaque bloc avec un commentaire // SAFETY:.
 - ncb-core (modèle des zones, identification et appariement des icônes, règles) ne dépend d'aucun framework Apple et compile sur Linux.
-- Aucun accès réseau. Respecter le contrat boîte à outils (bundle id, clés Toolbox*, schéma ncb://) et les règles communes (nom complet, pied de page des Réglages).
+- Aucun accès réseau, sauf les mises à jour. Respecter le contrat boîte à outils (bundle id, clés Toolbox*, schéma ncb://) et les règles communes (nom complet, pied de page des Réglages).
 
 ## Avant chaque commit
 - cargo fmt --all

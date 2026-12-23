@@ -34,6 +34,7 @@ define_class!(
             App::install(mtm, menu);
             // Déjà servi sur ce Mac : c'est une mise à jour, pas une installation.
             whats_new::show_after_update(mtm, crate::news::NOTES, existing_user);
+            toolbox_kit::updates::start(mtm);
             tracing::info!("icône de barre des menus prête");
         }
 
@@ -51,7 +52,7 @@ define_class!(
             for url in urls.iter() {
                 let Some(text) = url.absoluteString() else { continue };
                 match Command::parse(&text.to_string()) {
-                    Some(Command::Run(mode)) => app::with(|a| a.run_mode(mode)),
+                    Some(Command::Run(mode)) => app::with(|a| a.run_mode_after_menu(mode)),
                     Some(Command::Settings) => app::with(App::open_settings),
                     Some(Command::History) => app::with(App::open_history),
                     Some(Command::Colors) => app::with(App::open_colors),
@@ -73,7 +74,7 @@ define_class!(
         #[unsafe(method(runMode:))]
         fn run_mode(&self, sender: &NSMenuItem) {
             if let Some(mode) = Mode::ALL.get(sender.tag().max(0) as usize).copied() {
-                app::with(|a| a.run_mode(mode));
+                app::with(|a| a.run_mode_after_menu(mode));
             }
         }
 

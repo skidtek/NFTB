@@ -1,15 +1,15 @@
-//! Vérification des versions publiées sur GitHub : le seul accès réseau de la boîte
-//! à outils, désactivé par défaut (réglage `checkGitHub`). `git ls-remote` lit les
-//! tags du dépôt public, sans identifiants ni configuration personnelle.
+//! Versions publiées sur GitHub : OFA lit les tags du dépôt public, sans identifiants,
+//! quand on le lui demande (↻) ou de temps en temps si l'option `checkGitHub` est
+//! cochée (elle ne l'est pas par défaut).
 
-use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use objc2_foundation::{NSDate, NSString, NSUserDefaults};
-use ofa_core::github::{self, Interval, Published};
+use ofa_core::github::{self, Interval, Origin, Published};
 
 const CHECK_KEY: &str = "checkGitHub";
+const ORIGIN_KEY: &str = "installFrom";
 const INTERVAL_KEY: &str = "checkInterval";
 /// Dernière vérification réussie (secondes Unix) et ce qu'elle a trouvé.
 const LAST_KEY: &str = "lastGitHubCheck";
@@ -35,13 +35,23 @@ fn set_string(key: &str, value: &str) {
     }
 }
 
-/// Faux par défaut : aucune requête tant que l'utilisateur ne l'a pas demandé.
+/// Vérifier tout seul, de temps en temps. Faux par défaut : aucune requête tant que
+/// l'utilisateur ne l'a pas demandé.
 pub fn enabled() -> bool {
     NSUserDefaults::standardUserDefaults().boolForKey(&ns(CHECK_KEY))
 }
 
 pub fn set_enabled(on: bool) {
     NSUserDefaults::standardUserDefaults().setBool_forKey(on, &ns(CHECK_KEY));
+}
+
+/// D'où OFA installe les outils (réglage `installFrom`) : GitHub par défaut.
+pub fn origin() -> Origin {
+    string(ORIGIN_KEY).map_or_else(Origin::default, |c| Origin::from_code(&c))
+}
+
+pub fn set_origin(origin: Origin) {
+    set_string(ORIGIN_KEY, origin.code());
 }
 
 pub fn interval() -> Interval {
@@ -56,11 +66,8 @@ pub fn last_check() -> Option<i64> {
     string(LAST_KEY).and_then(|t| t.parse().ok())
 }
 
-/// Les versions connues ; aucune si la vérification est coupée.
+/// Les versions trouvées par la dernière vérification.
 pub fn published() -> Published {
-    if !enabled() {
-        return Published::new();
-    }
     string(PUBLISHED_KEY).map_or_else(Published::new, |t| github::decode(&t))
 }
 
@@ -76,14 +83,16 @@ pub fn check_if_due(opening: bool) {
 }
 
 /// Vérifie maintenant, dans un fil à part ; `App::github_checked` est appelé à la
-/// fin. Faux si l'option est coupée ou si une vérification est déjà en cours.
+/// fin. Faux si une vérification est déjà en cours.
 pub fn check() -> bool {
-    if !enabled() || RUNNING.swap(true, Ordering::SeqCst) {
+    if RUNNING.swap(true, Ordering::SeqCst) {
         return false;
     }
     tracing::info!("vérification GitHub");
     std::thread::spawn(|| {
-        let found = list_tags().map(|output| github::parse_tags(&output));
+        let found = toolbox_kit::download::tags(None)
+            .ok()
+            .map(|output| github::parse_tags(&output));
         if let Ok(mut result) = RESULT.lock() {
             *result = Some(found);
         }
@@ -95,45 +104,15 @@ pub fn check() -> bool {
     true
 }
 
-/// Range le résultat de la dernière vérification. Vrai si elle a réussi. L'option
-/// coupée entre-temps : le résultat est jeté.
+/// Range le résultat de la dernière vérification. Vrai si elle a réussi.
 pub fn take_result() -> bool {
     let found = RESULT.lock().ok().and_then(|mut r| r.take()).flatten();
     match found {
-        Some(published) if enabled() => {
+        Some(published) => {
             set_string(PUBLISHED_KEY, &github::encode(&published));
             set_string(LAST_KEY, &now().to_string());
             true
         }
         _ => false,
     }
-}
-
-fn list_tags() -> Option<String> {
-    let output = Command::new("/usr/bin/git")
-        .args([
-            "-c",
-            "credential.helper=",
-            // Réseau muet : on abandonne au bout de 10 s.
-            "-c",
-            "http.lowSpeedLimit=1",
-            "-c",
-            "http.lowSpeedTime=10",
-            "ls-remote",
-            "--tags",
-            ofa_core::SOURCE_URL,
-        ])
-        .current_dir("/")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_ASKPASS", "/usr/bin/true")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    output
-        .status
-        .success()
-        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
 }

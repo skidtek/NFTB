@@ -21,6 +21,7 @@ use objc2_foundation::{
     NSArray, NSDate, NSDateFormatter, NSDateFormatterStyle, NSEdgeInsets, NSNotification,
     NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSUserDefaults,
 };
+use ofa_core::github::Origin;
 use ofa_core::state::ToolState;
 use ofa_core::update::{self, Card, Section, Sort};
 use ofa_core::{CATALOG, FULL_NAME};
@@ -736,9 +737,7 @@ fn fill(mtm: MainThreadMarker, ui: &Ui) {
                 item.setHidden(doable == 0);
             } else if id == ITEM_REFRESH {
                 let mut tip = "Vérifier les mises à jour (⌘R)".to_owned();
-                if let Some(last) = crate::github::last_check()
-                    && crate::github::enabled()
-                {
+                if let Some(last) = crate::github::last_check() {
                     tip.push_str(&format!(" — GitHub vérifié le {}", date_text(last, true)));
                 }
                 item.setToolTip(Some(&ns(&tip)));
@@ -841,7 +840,7 @@ fn status_view(mtm: MainThreadMarker, card: &Card) -> Retained<NSView> {
     use ofa_core::build::BuildState;
     let (text, color) = match (&card.build, card.update.is_some(), card.state) {
         (Some(BuildState::Queued), _, _) => ("En attente", NSColor::systemGrayColor()),
-        (Some(BuildState::Running { .. }), _, _) => ("Compilation…", accent::color()),
+        (Some(BuildState::Running { .. }), _, _) => ("Installation…", accent::color()),
         (Some(BuildState::Failed { .. }), _, _) => ("Échec", NSColor::systemRedColor()),
         (None, true, _) => ("Mise à jour disponible", accent::color()),
         (None, false, ToolState::Running) => ("En marche", NSColor::systemGreenColor()),
@@ -878,17 +877,26 @@ fn primary_button(
     card: &Card,
     index: usize,
 ) -> Retained<NSButton> {
+    let download = crate::github::origin() == Origin::Download;
     let (title, tip) = match (card.update.is_some(), card.state.is_installed()) {
         (true, _) if !card.can_update() => (
             "Voir sur GitHub",
             "Le dossier source n'est pas un clone de NFTB : OFA ne peut pas récupérer cette version",
         ),
-        (true, _) if card.needs_pull() => (
+        (true, _) if download => (
+            "Mettre à jour",
+            "Télécharger cette version et l'installer, sans toucher aux autres outils",
+        ),
+        (true, _) if card.needs_fetch() => (
             "Mettre à jour",
             "Récupérer la version publiée (git pull), la compiler et l'installer",
         ),
         (true, _) => ("Mettre à jour", "Compiler et installer la nouvelle version"),
         (false, true) => ("Ouvrir", "Ouvrir l'outil (ses Réglages s'il tourne déjà)"),
+        (false, false) if download => (
+            "Installer",
+            "Télécharger l'outil depuis GitHub et l'installer",
+        ),
         (false, false) => ("Installer", "Compiler et installer l'outil depuis le dépôt"),
     };
     // SAFETY: la cible vit aussi longtemps que l'app ; l'action existe.
@@ -954,11 +962,11 @@ fn more_button(
     }
     menu.addItem(&item("Voir sur GitHub", sel!(openGitHub:)));
     menu.addItem(&item(
-        "Copier la commande d'installation",
+        "Copier la commande de compilation",
         sel!(copyInstallCommand:),
     ));
     if crate::builder::log_path(card.tool).is_file() {
-        menu.addItem(&item("Journal de compilation", sel!(showLog:)));
+        menu.addItem(&item("Journal d'installation", sel!(showLog:)));
     }
     popup.setMenu(Some(&menu));
     popup.setToolTip(Some(&ns("Plus d'actions")));
@@ -1217,7 +1225,7 @@ fn banner(
     let text = match update {
         update::Update::Version { to, .. } => format!("{FULL_NAME} {to} est disponible."),
         update::Update::Published { to, .. } => {
-            format!("{FULL_NAME} {to} est publiée sur GitHub.")
+            format!("{FULL_NAME} {to} est disponible.")
         }
         update::Update::Changes(_) => format!("{FULL_NAME} : {}.", update.detail().to_lowercase()),
     };
@@ -1340,7 +1348,7 @@ fn build_row(
     }
     let text = label(mtm, &state.label(), 11.0, &NSColor::secondaryLabelColor());
     let cancel = small_button(mtm, target, "Annuler", sel!(cancelBuild:), index);
-    cancel.setToolTip(Some(&ns("Arrêter la compilation")));
+    cancel.setToolTip(Some(&ns("Arrêter l'installation")));
     let line = hstack(mtm, &[&bar, &cancel], 8.0);
     let column = vstack(mtm, &[&text, &line], 4.0);
     line.widthAnchor()

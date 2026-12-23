@@ -76,6 +76,7 @@ NFF est la plus grosse app de la boîte à outils ; le MVP se limite donc à ce 
 6. **Mesure en pixels** : détection automatique des bords, mesure manuelle, distances entre éléments.
 7. **Épingler une capture** (la garder dans l'historique sans limite) et la **garder au premier plan**, au-dessus des autres fenêtres.
 8. **Masquer les icônes du bureau** pendant la capture (option).
+9. **Écran figé au raccourci** (par défaut) : un menu ouvert, un survol ou une sélection restent dans la capture, comme avec l'outil de macOS.
 9. **Historique des captures** consultable et restaurable.
 10. **Icône de barre des menus** et **fenêtre Réglages**.
 
@@ -183,6 +184,7 @@ Toutes les captures passent par ScreenCaptureKit, l'API moderne d'Apple, avec un
 - **Résolution :** capture à la résolution réelle de l'écran (2× sur Retina). L'image produite peut être réduite à 1× (un pixel par point) ; elle n'est jamais agrandie. Par défaut 2×.
 - **Espace colorimétrique :** l'image garde le profil de l'écran (Display P3) ; conversion en sRGB si l'option est cochée (par défaut). Résolution et couleurs sont appliquées dès la capture : vignette, copie, fichier, éditeur et historique montrent la même image. OCR et mesure gardent l'image de l'écran.
 - **Multi-écrans :** chaque écran a son calque ; une zone ne déborde jamais sur deux écrans.
+- **Écran figé :** pour une zone, une fenêtre ou du texte, NFF photographie tous les écrans dès le raccourci, avant d'afficher quoi que ce soit ; on choisit sur cette image, et la zone y est découpée. Un menu ouvert se ferme en effet dès que le calque prend le clavier. En mode fenêtre, la fenêtre active et les menus ouverts sont aussi pris seuls au raccourci : un clic sur un menu le capture sans rien autour, coins arrondis compris. Les autres fenêtres sont capturées au clic. Réglage « Figer l'écran pendant la sélection », coché par défaut ; décoché, ou si la photographie échoue, tout se passe en direct. La capture défilante reste toujours en direct. La barre de capture prend le clavier en s'ouvrant : si un menu est ouvert à ce moment-là, l'écran est d'abord figé et la barre s'affiche sur cette image, dont partent zone, fenêtre, écran, texte et mesure ; sans menu ouvert, l'écran reste en direct sous la barre. Lancé depuis un menu ou par OFA, NFF attend 0,25 s que ce menu ait disparu.
 - **Fenêtres :** capture d'une fenêtre seule, même partiellement cachée, avec ou sans ombre, fond transparent.
 - **Exclusion de NFF :** ses propres calques et vignettes sont exclus des captures (`SCContentFilter`).
 - **Icônes du bureau :** masquées (option) dans les captures de zone et d'écran, en excluant la fenêtre du Finder qui les dessine ; le bureau lui-même ne change pas.
@@ -242,14 +244,15 @@ L'éditeur est la partie la plus coûteuse du projet : chaque annotation est un 
 | Numéros | N | Pastilles 1, 2, 3… incrémentées automatiquement, en plusieurs séries indépendantes : une par couleur (une autre couleur repart de 1). Un champ de la barre d'outils, avec flèches haut et bas, montre et règle le prochain numéro de la couleur en cours ; ⌥↓ (ou ⌥ + flèche du bas du champ, ou menu Outils) repart de 1, quel que soit le numéro en cours |
 | Recadrage | C | Avec proportions libres ou fixes |
 
-- **Fenêtre :** une fenêtre standard redimensionnable, titrée du nom de la capture (sous-titre « Annoter »). Barre d'outils macOS unifiée et personnalisable (clic droit > Personnaliser), en trois groupes : dessin (outils, couleur, épaisseur, « Rempli », « Recadrer » quand une sélection existe) · zoom et historique (−, pourcentage, +, annuler, rétablir) · sortie (Partager — le bouton standard de macOS : AirDrop, Mail, Messages… —, Copier, Enregistrer en action principale). Fenêtre étroite : épaisseur et « Rempli » passent d'abord dans le menu de débordement.
+- **Fenêtre :** une fenêtre standard redimensionnable, titrée du nom de la capture (sous-titre « Annoter »). Barre d'outils macOS unifiée et personnalisable (clic droit > Personnaliser), en trois groupes : dessin (outils, couleur, épaisseur, « Rempli », « Recadrer » quand une sélection existe) · rotation, zoom et historique (Pivoter, −, pourcentage, +, annuler, rétablir) · sortie (Partager — le bouton standard de macOS : AirDrop, Mail, Messages… —, Copier, Enregistrer en action principale). Fenêtre étroite : épaisseur et « Rempli » passent d'abord dans le menu de débordement.
 - **Barre des menus :** tant que l'éditeur est ouvert, NFF devient une app ordinaire (icône dans le Dock, barre des menus) avec Fichier (Enregistrer l'image annotée ⌘S, Copier l'image annotée ⌥⌘C, Partager), Édition (Annuler, Rétablir, Copier…), Présentation (Zoom avant, Zoom arrière, Taille réelle, Ajuster à la fenêtre) et Outils (chaque outil, sa touche indiquée) ; fermé, NFF redevient une app de barre des menus.
 - **Affichage :** l'image centrée, ouverte comme on l'a laissée (taille réelle ⌘0 ou ajustée ⌘9, retenu). Zoom : boutons − et + (paliers de 10 % à 800 %), pourcentage (clic : 100 % ↔ ajusté), pincement, ⌥ + molette ou glisser à deux doigts (zoom sous le pointeur ; touche réglable dans l'onglet Éditeur : ⌥, ⌘ ou molette seule), ⌘+ et ⌘−. Se déplacer : molette (haut/bas, ⇧ pour le côté), deux doigts, ou clic molette maintenu. Réduite, l'image est lissée ; agrandie d'un facteur entier (capture 1× sur écran Retina), ses pixels restent nets.
 - **Ouverture :** bouton « Annoter » de la vignette, réglage « Après la capture : ouvrir l'éditeur », historique, ou ⌃⇧L (la capture la plus récente ; sans historique, le dernier projet annoté).
-- **Historique à gauche :** barre latérale avec les captures de l'historique (image, nom, date, « Épinglée ») ; la capture ouverte y est sélectionnée, un clic en ouvre une autre à la place, dans la même fenêtre, sans la refermer (annotations enregistrées au fil de l'eau, rien n'est perdu). Masquable par le bouton de la barre d'outils, Présentation > Afficher ou masquer l'historique ou ⌃⌘S ; choix retenu (`editorShowsHistory`, affichée par défaut). Une image plus grande que la fenêtre s'ouvre en haut à gauche.
+- **Historique à gauche :** barre latérale avec les captures de l'historique (image, nom, date, « Épinglée ») ; la capture ouverte y est sélectionnée, un clic en ouvre une autre à la place, dans la même fenêtre, sans la refermer (annotations enregistrées au fil de l'eau, rien n'est perdu). Masquable par le bouton de la barre d'outils, Présentation > Afficher ou masquer l'historique ou ⌃⌘S ; choix retenu (`editorShowsHistory`, affichée par défaut). Une image plus grande que la fenêtre s'ouvre en haut à gauche. Chaque image a sa propre toile (`renew_canvas`) : macOS étire le dernier dessin d'une vue redimensionnée, et la capture précédente ne doit jamais apparaître à la place de la nouvelle. L'éditeur fermé puis rouvert par une capture retrouve ses menus et une liste à jour.
 - **Annuler / Rétablir** illimités (⌘Z, ⇧⌘Z) : historique d'états du document tenu dans `nff-core` (testé sans AppKit) plutôt que l'`NSUndoManager`.
 - **Modifier :** avec Sélection, cliquer un objet le sélectionne (sa couleur s'affiche) ; on le glisse, on le redimensionne par sa poignée, ⌫ le supprime ; changer couleur ou épaisseur s'applique à l'objet sélectionné. ⇧ en traçant : ligne ou flèche à 45°, rectangle ou ellipse carrés. Flèches : l'objet sélectionné bouge d'1 pt (10 avec ⇧). ⎋ désélectionne, puis retire le recadrage. Pastilles numérotées : chiffre blanc tant qu'il atteint 3:1 sur la couleur, noir sinon.
 - **Recadrage :** avec l'outil C, glisser trace la sélection (le reste est voilé) ; ses coins l'ajustent. ↩ ou le bouton « Recadrer » l'applique (consigne affichée : « ↩ Recadrer ⎋ Abandonner ») : l'éditeur n'affiche plus que la partie gardée, qu'on peut recadrer encore. ⎋ abandonne la sélection ; ⌘Z rend l'image entière.
+- **Rotation :** par quarts de tour, sans perte. Bouton « Pivoter » de la barre d'outils (à droite ; ⌥ clic : à gauche), Outils > Pivoter à gauche (⌘L) ou à droite (⌘R), comme dans Aperçu. Annotations, recadrage et sélection de recadrage tournent avec l'image ; textes et pastilles se déplacent mais restent droits, donc lisibles. Annulable (⌘Z), enregistrée dans le projet (`turns`, l'image d'origine n'est pas touchée), appliquée à l'export. Une barre d'outils déjà personnalisée reçoit le bouton une fois, devant le zoom ; on peut l'en retirer.
 - **Flou / Pixellisation :** la case « Rempli » choisit la pixellisation au lieu du flou. Leur force suit l'épaisseur, réglée dans l'éditeur même : flou de 12, 24 ou 48 pt (Fin, Moyen, Épais), blocs de 8, 16 ou 32 pt. Flou doux (moyenne de 25 positions décalées), sans carrés.
 - **Rendu :** dessin Core Graphics dans une `NSView` dédiée ; l'export aplatit les objets sur l'image, à la résolution d'origine (2× sur Retina), recadrage appliqué.
 - **Export :** PNG, enregistré dans le dossier choisi sous « <nom> (annotée).png » (⌘S), copié dans le presse-papiers (⌘C) ou partagé (bouton Partager, Fichier > Partager).
@@ -279,6 +282,7 @@ Les captures restent sur le Mac : un dossier d'enregistrement visible pour l'uti
 | `exportScale` | 1×, 2× | 2× |
 | `convertToSRGB` | booléen | vrai |
 | `hideDesktopIcons` | booléen | faux |
+| `freezeScreen` | booléen | vrai |
 | `thumbnailCorner` | quatre coins | bas gauche |
 | `thumbnailTimeoutS` | 0 (jamais) à 30 | 6 |
 | `colorDefaultFormat` | HEX, RGB, CSS, HSL, SwiftUI, NSColor | HEX |
@@ -296,7 +300,8 @@ Les captures restent sur le Mac : un dossier d'enregistrement visible pour l'uti
 
 **Confidentialité**
 
-- Aucun accès réseau dans le MVP (le partage par lien homelab arrivera en v1.1, désactivé par défaut).
+- Mises à jour (`toolbox_kit::updates`) : l'app lit la liste de **ses propres** versions sur GitHub, à la demande (menu, Réglages) ou chaque jour si `checkUpdates` est coché (décoché par défaut), télécharge son DMG, vérifie la signature « SKStudio Dev » et le numéro, puis se remplace et se relance. Rien n'est envoyé sur l'utilisateur. Ni OFA ni les autres apps n'interviennent. Retiré d'une version App Store (feature `app-store`).
+- Aucun autre accès réseau dans le MVP (le partage par lien homelab arrivera en v1.1, désactivé par défaut).
 - OCR fait sur le Mac via Vision ; aucune image envoyée ailleurs.
 - Les logs ne contiennent ni image ni texte reconnu.
 
@@ -366,7 +371,7 @@ Spécification complète : docs/SPEC.md. En cas de doute, la spec gagne ; sinon,
 - Tout `unsafe` reste dans nff-macos ou toolbox-kit, chaque bloc avec un commentaire // SAFETY:.
 - Appels AppKit sur le thread principal uniquement (MainThreadMarker).
 - nff-core (détection des bords, formats de couleur, contraste, modèle d'annotations) ne dépend d'aucun framework Apple et compile sur Linux.
-- Aucun accès réseau. Jamais d'image ni de texte reconnu dans les logs.
+- Aucun accès réseau, sauf les mises à jour. Jamais d'image ni de texte reconnu dans les logs.
 - Respecter le contrat boîte à outils de la spec (bundle id, clés Toolbox*, schéma nff://).
 
 ## Avant chaque commit

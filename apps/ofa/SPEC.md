@@ -101,16 +101,23 @@ En plus du menu, OFA s'ouvre dans une fenêtre qui montre **tous les outils de l
 - « Installer », « Mettre à jour » et « Tout mettre à jour » compilent depuis le J7 ; le menu « … » garde « Copier la commande d'installation » pour qui préfère le Terminal, et « Journal de compilation ».
 - VoiceOver lit chaque carte comme un tout : « NFP, Never Forget a Paste, en marche, mise à jour 0.1.0 vers 0.2.0 disponible ».
 
-**Détection des mises à jour** (les deux sources, réglables)
+**Origine des outils** (réglage `installFrom`)
 
-1. **Dépôt local** (toujours, aucun réseau) : OFA lit le code dans le dossier source (réglage `sourceFolder`, défaut `~/Developer/Toolbox`). Pour chaque outil il compare :
-    - la version : `version` de `apps/<app>/<app>/Cargo.toml` contre `CFBundleShortVersionString` de l'app installée ;
-    - le code : `scripts/bundle.sh` inscrit dans l'Info.plist le dernier commit qui touche l'app et `crates/toolbox-kit` (clé `ToolboxSourceCommit`) ; OFA compte les commits plus récents dans le dépôt. Ainsi une correction sans changement de numéro est aussi signalée.
-2. **GitHub, sur option** (réglage `checkGitHub`, **désactivé par défaut**) : OFA lit les tags publiés (`<app>-vX.Y.Z`) avec `git ls-remote`, sans identifiants ni configuration personnelle, dans le dépôt public [github.com/skidtek/NFTB](https://github.com/skidtek/NFTB) (NFTB — Never Forget Toolbox). Une version plus récente sur GitHub que dans le dépôt local : si le dossier source est un clone de NFTB, « Mettre à jour » fait d'abord `git pull --ff-only` (étape Téléchargement), puis compile ; sinon (dépôt de travail, historique différent), la carte signale la version et propose « Voir sur GitHub », sans jamais toucher au dépôt, et les nouveautés locales passent avant. Seule exception au « aucun accès réseau » de la boîte à outils, sans aucune donnée personnelle, selon `checkInterval` (à l'ouverture d'OFA ou de sa fenêtre, chaque jour, chaque semaine) et au clic sur ↻. Hors ligne, les vérifications automatiques se taisent ; une vérification demandée dit que GitHub est injoignable.
+- **GitHub, apps prêtes à l'emploi** (défaut) : chaque outil a sa version et son DMG ; OFA télécharge celui qu'on installe, et lui seul. Ni Xcode, ni Rust, ni dossier source.
+- **Le code source, compilé sur ce Mac** (développeurs) : OFA compile à partir du dossier source, comme aux J7 et J8.
+
+OFA reste un lanceur facultatif : chaque outil se met aussi à jour seul (`toolbox_kit::updates`). OFA n'ira pas sur l'App Store, où une app ne peut pas en installer d'autres.
+
+**Détection des mises à jour**
+
+1. **GitHub** : OFA lit les tags publiés (`<app>-vX.Y.Z`) de [github.com/skidtek/NFTB](https://github.com/skidtek/NFTB), sans identifiants, au clic sur ↻, ou selon `checkInterval` si `checkGitHub` est coché (**décoché par défaut**). La version publiée d'un outil est comparée à celle installée. Un outil jamais publié n'est pas proposé.
+2. **Dossier source** (origine « code source » seulement, réglage `sourceFolder`) : `version` de `apps/<app>/<app>/Cargo.toml` contre `CFBundleShortVersionString`, puis le nombre de commits de **cette app** depuis `ToolboxSourceCommit`. Le code partagé (`crates/toolbox-kit`) ne compte pas : il annonçait une mise à jour de toutes les apps à chaque correction de l'une d'elles. Si le dossier est un clone de NFTB, une version publiée plus récente passe par `git pull --ff-only` ; sinon la carte propose « Voir sur GitHub ».
+
+**Télécharger** : étapes Téléchargement (en %), Vérification (signature « SKStudio Dev », identifiant, numéro de version), Installation. L'app est préparée à côté de l'ancienne, puis échangée ; en cas d'échec l'ancienne reste en place. **Annuler** est possible jusqu'à l'installation. Même code que la mise à jour de chaque outil (`toolbox_kit::download`).
 
 La comparaison des versions (semver), le comptage et le tri sont du Rust pur dans `ofa-core`, testés.
 
-**Installer et mettre à jour** (OFA compile lui-même)
+**Compiler** (origine « code source »)
 
 - OFA lance `make place APP=<app>` dans le dossier source (construit, signe, arrête l'outil et remplace l'app sans la lancer, avec `INSTALL_DIR` : voir « Dossier d'installation » ; `PATH` complété de `~/.cargo/bin` et Homebrew), **une compilation à la fois** (file d'attente). La sortie est lue dans un fil à part ; l'étape (Compilation, Signature, Installation) et la barre avancent avec elle.
 - **Dossier d'installation.** La même règle vaut pour OFA et pour `make install` au Terminal (`scripts/install.sh`), pour toutes les apps :
@@ -134,6 +141,7 @@ La comparaison des versions (semver), le comptage et le tri sont du Rust pur dan
 
 | Clé | Valeurs | Défaut |
 | --- | --- | --- |
+| `installFrom` | GitHub (apps prêtes à l'emploi), code source | GitHub |
 | `sourceFolder` | dossier du dépôt | `~/Developer/Toolbox` |
 | `installDir` (domaine partagé `com.skstudio.toolbox`) | dossier des nouveaux outils | celui d'OFA |
 | `checkGitHub` | vérifier aussi les versions publiées sur GitHub | faux |
@@ -215,7 +223,7 @@ OFA ne stocke que des réglages, et rien ne quitte le Mac.
 **Confidentialité**
 
 - Aucune télémétrie. Le catalogue est compilé dans OFA ; le lien GitHub s'ouvre dans le navigateur seulement quand l'utilisateur clique.
-- Seul accès réseau de la boîte à outils, désactivé par défaut : la vérification des versions publiées sur GitHub (`checkGitHub`), sans donnée personnelle ; et `git pull` quand l'utilisateur lance une mise à jour venue de GitHub.
+- Accès réseau : télécharger un outil et vérifier les versions publiées sur GitHub, à la demande ou selon `checkGitHub` (décoché par défaut), sans donnée personnelle ; et `git pull` quand l'utilisateur lance une mise à jour venue de GitHub.
 - Aucune permission demandée : ni Accessibilité, ni enregistrement d'écran, ni agenda.
 - Les logs ne contiennent que des identifiants d'apps et des actions.
 

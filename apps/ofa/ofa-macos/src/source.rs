@@ -8,6 +8,7 @@ use std::process::Command;
 use objc2_foundation::{NSString, NSUserDefaults};
 use ofa_core::Tool;
 use ofa_core::build;
+use ofa_core::github::Origin;
 use ofa_core::state::{Entry, ToolState};
 use ofa_core::update::{self, Card, Installed, SOURCE_COMMIT_KEY, Source, Version};
 
@@ -112,6 +113,17 @@ pub fn installed(tool: &Tool) -> Installed {
 
 /// Ce que le dépôt a pour cet outil, comparé au commit de l'app installée.
 pub fn source(folder: &Path, tool: &Tool, installed_commit: Option<&str>) -> Source {
+    let published = crate::github::published()
+        .get(&tool.initials.to_lowercase())
+        .copied();
+    // Téléchargement : seul compte ce qui est publié, le dossier source n'est pas lu.
+    if crate::github::origin() == Origin::Download {
+        return Source {
+            published,
+            can_fetch: true,
+            ..Source::default()
+        };
+    }
     let app = tool.folder();
     let toml = folder
         .join(&app)
@@ -123,11 +135,11 @@ pub fn source(folder: &Path, tool: &Tool, installed_commit: Option<&str>) -> Sou
     let version = git(folder, &["show", &format!("{release}:{rel_toml}")])
         .or_else(|| std::fs::read_to_string(toml).ok())
         .and_then(|t| update::cargo_version(&t));
-    let paths = [app.as_str(), "crates/toolbox-kit"];
     let changes = installed_commit.and_then(|commit| {
         let range = format!("{commit}..{release}");
-        let mut args = vec!["rev-list", "--count", range.as_str(), "--"];
-        args.extend(paths);
+        // Cette app seulement : une correction du code partagé ne met pas à jour
+        // toutes les autres.
+        let args = ["rev-list", "--count", range.as_str(), "--", app.as_str()];
         git(folder, &args)?.parse().ok()
     });
     let last_change = git(
@@ -135,14 +147,11 @@ pub fn source(folder: &Path, tool: &Tool, installed_commit: Option<&str>) -> Sou
         &["log", "-1", "--format=%ct", release, "--", app.as_str()],
     )
     .and_then(|t| t.parse().ok());
-    let published = crate::github::published()
-        .get(&tool.initials.to_lowercase())
-        .copied();
     Source {
         version,
         changes,
         last_change,
-        can_pull: published.is_some() && can_pull(folder),
+        can_fetch: published.is_some() && can_pull(folder),
         published,
     }
 }

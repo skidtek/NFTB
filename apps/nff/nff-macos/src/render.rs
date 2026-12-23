@@ -12,10 +12,10 @@ use objc2_app_kit::{
     NSForegroundColorAttributeName, NSGraphicsContext, NSImage, NSImageInterpolation,
     NSLineCapStyle, NSLineJoinStyle, NSStringDrawing, NSWindingRule,
 };
-use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+use objc2_core_foundation::{CGAffineTransform, CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
     CGBitmapContextCreate, CGBitmapContextCreateImage, CGColorSpace, CGContext, CGImage,
-    CGImageAlphaInfo,
+    CGImageAlphaInfo, CGInterpolationQuality,
 };
 use objc2_foundation::{NSAttributedStringKey, NSDictionary, NSPoint, NSRect, NSSize, NSString};
 
@@ -406,6 +406,48 @@ pub fn draw_crop_selection(area: Frame, selection: Frame, s: f64) {
     };
 }
 
+/// L'image tournée de `turns` quarts de tour vers la droite, pixel pour pixel.
+pub fn turned(cg: &CGImage, turns: u8) -> Option<objc2_core_foundation::CFRetained<CGImage>> {
+    let width = CGImage::width(Some(cg));
+    let height = CGImage::height(Some(cg));
+    let (w, h) = (width as f64, height as f64);
+    // Repère de Core Graphics : origine en bas à gauche.
+    let (a, b, c, d, tx, ty) = match turns % 4 {
+        0 => return Some(cg.into()),
+        1 => (0.0, -1.0, 1.0, 0.0, 0.0, w),
+        2 => (-1.0, 0.0, 0.0, -1.0, w, h),
+        _ => (0.0, 1.0, -1.0, 0.0, h, 0.0),
+    };
+    let size = if turns % 2 == 1 {
+        (height, width)
+    } else {
+        (width, height)
+    };
+    let space = CGImage::color_space(Some(cg))
+        .filter(|s| CGColorSpace::supports_output(s))
+        .or_else(CGColorSpace::new_device_rgb)?;
+    // SAFETY: tampon alloué par Core Graphics (pointeur nul, lignes calculées).
+    let context = unsafe {
+        CGBitmapContextCreate(
+            std::ptr::null_mut(),
+            size.0,
+            size.1,
+            8,
+            0,
+            Some(&space),
+            CGImageAlphaInfo::PremultipliedLast.0,
+        )
+    }?;
+    CGContext::set_interpolation_quality(Some(&context), CGInterpolationQuality::None);
+    CGContext::concat_ctm(Some(&context), CGAffineTransform { a, b, c, d, tx, ty });
+    CGContext::draw_image(
+        Some(&context),
+        CGRect::new(CGPoint::new(0.0, 0.0), CGSize::new(w, h)),
+        Some(cg),
+    );
+    CGBitmapContextCreateImage(Some(&context))
+}
+
 /// L'image exportée : objets aplatis sur l'image, recadrée, en pixels réels.
 pub fn export(base: &Base, doc: &Document) -> Option<objc2_core_foundation::CFRetained<CGImage>> {
     let crop = doc.crop.unwrap_or(Frame {
@@ -440,4 +482,45 @@ pub fn export(base: &Base, doc: &Document) -> Option<objc2_core_foundation::CFRe
     graphics.flushGraphics();
     NSGraphicsContext::setCurrentContext(previous.as_deref());
     CGBitmapContextCreateImage(Some(&context))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 3 × 2 pixels tous différents.
+    fn sample() -> (Vec<u8>, objc2_core_foundation::CFRetained<CGImage>) {
+        let data: Vec<u8> = (0..6u8)
+            .flat_map(|i| [i * 40, 255 - i * 40, 7, 255])
+            .collect();
+        let image = crate::capture::from_rgba(&data, 3, 2, None).expect("image");
+        (data, image)
+    }
+
+    fn reds(image: &CGImage) -> (Vec<u8>, usize, usize) {
+        let (data, width, height) = crate::capture::rgba(image).expect("pixels");
+        (data.chunks(4).map(|p| p[0] / 40).collect(), width, height)
+    }
+
+    #[test]
+    fn quarter_turns_move_each_pixel_exactly() {
+        let (_, image) = sample();
+        assert_eq!(reds(&image), (vec![0, 1, 2, 3, 4, 5], 3, 2));
+        let right = turned(&image, 1).unwrap();
+        assert_eq!(reds(&right), (vec![3, 0, 4, 1, 5, 2], 2, 3));
+        let half = turned(&image, 2).unwrap();
+        assert_eq!(reds(&half), (vec![5, 4, 3, 2, 1, 0], 3, 2));
+        let left = turned(&image, 3).unwrap();
+        assert_eq!(reds(&left), (vec![2, 5, 1, 4, 0, 3], 2, 3));
+    }
+
+    #[test]
+    fn four_turns_give_the_same_pixels_back() {
+        let (data, image) = sample();
+        let mut turning = image;
+        for _ in 0..4 {
+            turning = turned(&turning, 1).unwrap();
+        }
+        assert_eq!(crate::capture::rgba(&turning).unwrap().0, data);
+    }
 }

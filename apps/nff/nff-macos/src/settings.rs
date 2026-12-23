@@ -40,6 +40,7 @@ pub struct SettingsState {
     pub export_scale: ExportScale,
     pub convert_srgb: bool,
     pub hide_desktop_icons: bool,
+    pub freeze_screen: bool,
     pub thumbnail_corner: Corner,
     pub capture_sound: Option<String>,
     pub scroll_speed: crate::scroll::Speed,
@@ -140,6 +141,11 @@ define_class!(
         #[unsafe(method(srgbChanged:))]
         fn srgb_changed(&self, sender: &NSButton) {
             prefs::set_convert_srgb(is_on(sender));
+        }
+
+        #[unsafe(method(freezeChanged:))]
+        fn freeze_changed(&self, sender: &NSButton) {
+            prefs::set_freeze_screen(is_on(sender));
         }
 
         #[unsafe(method(hideIconsChanged:))]
@@ -652,6 +658,10 @@ fn general(
         toolbox_kit::whats_new::control(mtm, crate::news::NOTES),
     ]);
     rows.push([
+        label(mtm, "Mises à jour :"),
+        toolbox_kit::updates::control(mtm),
+    ]);
+    rows.push([
         label(mtm, "Diagnostic :"),
         toolbox_kit::diagnostic::control(mtm),
     ]);
@@ -817,6 +827,18 @@ fn saving(
         target,
         sel!(hideIconsChanged:),
     );
+    let freeze = checkbox(
+        mtm,
+        "Figer l'écran pendant la sélection",
+        state.freeze_screen,
+        target,
+        sel!(freezeChanged:),
+    );
+    let freeze_note = small(
+        mtm,
+        "Un menu ouvert ou un survol reste dans la capture. Décoché, l'écran continue de bouger.",
+        &NSColor::secondaryLabelColor(),
+    );
     let sounds = toolbox_kit::sounds::available();
     let mut sound_titles = vec!["Aucun".to_owned()];
     sound_titles.extend(sounds.iter().cloned());
@@ -894,7 +916,12 @@ fn saving(
             ],
             [
                 label(mtm, "Image :"),
-                stack(mtm, &[&scale, &srgb, &srgb_note, &icons], true, 6.0),
+                stack(
+                    mtm,
+                    &[&scale, &srgb, &srgb_note, &freeze, &freeze_note, &icons],
+                    true,
+                    6.0,
+                ),
             ],
             [
                 label(mtm, "Capture défilante :"),

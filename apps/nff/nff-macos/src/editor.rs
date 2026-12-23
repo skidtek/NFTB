@@ -6,7 +6,9 @@
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
-use nff_core::annotate::{Document, Frame, History, Item, Numbering, Point, Rgba, Shape, Tool};
+use nff_core::annotate::{
+    Document, Frame, History, Item, Numbering, Point, Rgba, Shape, Tool, Turn,
+};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, NSObject};
 use objc2::{AnyThread, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
@@ -101,6 +103,10 @@ struct State {
     crop_selection: Option<Frame>,
     image: Retained<NSImage>,
     cg: CFRetained<CGImage>,
+    /// L'image telle que capturée ; `cg` et `image` en sont la version tournée.
+    original: CFRetained<CGImage>,
+    /// Rotation de `cg` : la refaire quand le document en demande une autre.
+    turns: u8,
     scale: f64,
     project: PathBuf,
     /// Texte en cours de saisie.
@@ -144,6 +150,7 @@ const ITEM_WIDTH: &str = "nff.width";
 const ITEM_FILLED: &str = "nff.filled";
 const ITEM_CROP: &str = "nff.crop";
 const ITEM_NUMBER: &str = "nff.number";
+const ITEM_ROTATE: &str = "nff.rotate";
 const ITEM_ZOOM: &str = "nff.zoom";
 const ITEM_HISTORY: &str = "nff.history";
 const ITEM_SHARE: &str = "nff.share";
@@ -160,6 +167,7 @@ fn item_info(id: &str) -> Option<(&'static str, &'static str)> {
         ITEM_FILLED => ("Rempli", "square.fill"),
         ITEM_CROP => ("Recadrer", "crop"),
         ITEM_NUMBER => ("Numéro", "number"),
+        ITEM_ROTATE => ("Pivoter", "rotate.right"),
         ITEM_ZOOM => ("Zoom", "plus.magnifyingglass"),
         ITEM_HISTORY => ("Annuler / Rétablir", "arrow.uturn.backward"),
         ITEM_SHARE => ("Partager", "square.and.arrow.up"),
@@ -182,6 +190,7 @@ fn default_items() -> Vec<&'static str> {
         ITEM_NUMBER,
         ITEM_CROP,
         "NSToolbarFlexibleSpaceItem",
+        ITEM_ROTATE,
         ITEM_ZOOM,
         ITEM_HISTORY,
         "NSToolbarSpaceItem",
@@ -247,6 +256,22 @@ fn make_item(
             unsafe {
                 item.setTarget(Some(target));
                 item.setAction(Some(sel!(toggleHistory:)));
+            }
+        }
+        (ITEM_ROTATE, None) => {
+            item.setImage(
+                NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                    &ns(symbol),
+                    Some(&ns("Pivoter à droite")),
+                )
+                .as_deref(),
+            );
+            item.setBordered(true);
+            item.setToolTip(Some(&ns("Pivoter à droite (⌘R) ; ⌥ clic : à gauche (⌘L)")));
+            // SAFETY: la cible vit aussi longtemps que l'app ; l'action existe.
+            unsafe {
+                item.setTarget(Some(target));
+                item.setAction(Some(sel!(rotateClicked:)));
             }
         }
         (ITEM_COPY | ITEM_SAVE, None) => {
@@ -414,7 +439,14 @@ define_class!(
         #[unsafe(method(drawRect:))]
         fn draw_rect(&self, dirty: NSRect) {
             let started = std::time::Instant::now();
-            with_editor(|e| e.draw(dirty));
+            let done = with_editor(|e| e.draw(dirty)).is_some();
+            // Dessin demandé pendant une modification : on le refait juste après,
+            // sinon la toile garderait ce qu'elle montrait avant.
+            if !done {
+                toolbox_kit::system::on_main_thread(|| {
+                    with_editor(|e| e.canvas.setNeedsDisplay(true));
+                });
+            }
             if std::env::var_os("NFF_DEV_PAN").is_some() {
                 tracing::info!(
                     ms = started.elapsed().as_secs_f64() * 1000.0,
@@ -601,7 +633,6 @@ define_class!(
         fn window_will_close(&self, _notification: &objc2_foundation::NSNotification) {
             // Un texte en cours de saisie est gardé.
             with_editor(Editor::commit_text);
-            crate::history::close_sidebar();
             leave_editor_mode(MainThreadMarker::from(self));
         }
     }
@@ -694,6 +725,23 @@ define_class!(
             } else {
                 with_editor(Editor::redo);
             }
+        }
+
+        #[unsafe(method(rotateLeft:))]
+        fn rotate_left(&self, _sender: Option<&AnyObject>) {
+            with_editor(|e| e.rotate(Turn::Left));
+        }
+
+        #[unsafe(method(rotateRight:))]
+        fn rotate_right(&self, _sender: Option<&AnyObject>) {
+            with_editor(|e| e.rotate(Turn::Right));
+        }
+
+        // Bouton de la barre : à droite ; à gauche avec ⌥ (comme Photos).
+        #[unsafe(method(rotateClicked:))]
+        fn rotate_clicked(&self, _sender: Option<&AnyObject>) {
+            let option = NSEvent::modifierFlags_class().contains(NSEventModifierFlags::Option);
+            with_editor(|e| e.rotate(if option { Turn::Left } else { Turn::Right }));
         }
 
         #[unsafe(method(zoomIn:))]
@@ -821,6 +869,9 @@ pub fn open_capture(mtm: MainThreadMarker, png: &Path, points: NSSize) -> Result
 
 fn show(mtm: MainThreadMarker, cg: CFRetained<CGImage>, doc: Document, project: PathBuf) {
     let points = NSSize::new(doc.width, doc.height);
+    let original = cg;
+    let turns = doc.turns;
+    let cg = render::turned(&original, turns).unwrap_or_else(|| original.clone());
     let image = NSImage::initWithCGImage_size(NSImage::alloc(), &cg, points);
     let scale = CGImage::width(Some(&cg)) as f64 / doc.width.max(1.0);
     // Éditeur déjà ouvert : la nouvelle image prend la place de l'autre dans la même
@@ -841,6 +892,8 @@ fn show(mtm: MainThreadMarker, cg: CFRetained<CGImage>, doc: Document, project: 
         st.crop_selection = None;
         st.image = image.clone();
         st.cg = cg.clone();
+        st.original = original.clone();
+        st.turns = turns;
         st.scale = scale;
         st.project = project.clone();
         e.window.setTitle(&ns(&name));
@@ -850,14 +903,12 @@ fn show(mtm: MainThreadMarker, cg: CFRetained<CGImage>, doc: Document, project: 
         crate::history::set_sidebar_current(&name);
         with_editor(|e| {
             e.set_crop_selection(None);
-            e.sync_canvas(true);
-            if crate::prefs::editor_actual_size() {
-                e.set_zoom(1.0);
-            }
-            e.scroll_to_top();
-            e.canvas.setNeedsDisplay(true);
+            e.show_from_start();
         });
+        // Rouvert après une fermeture : ses menus et son icône du Dock reviennent.
+        enter_editor_mode(mtm, &target(mtm));
         bring_to_front(mtm, &window);
+        insist_on_front();
         return;
     }
     let previous: Option<NSRect> = None;
@@ -887,6 +938,8 @@ fn show(mtm: MainThreadMarker, cg: CFRetained<CGImage>, doc: Document, project: 
         crop_selection: None,
         image,
         cg,
+        original,
+        turns,
         scale,
         project,
         text: None,
@@ -908,15 +961,7 @@ fn show(mtm: MainThreadMarker, cg: CFRetained<CGImage>, doc: Document, project: 
     }
     enter_editor_mode(mtm, &target);
     bring_to_front(mtm, &window);
-    // Le passage en app ordinaire n'est pas immédiat : on insiste un instant après.
-    FRONT_RETRY.with(|t| {
-        *t.borrow_mut() = Some(toolbox_kit::system::after(0.15, || {
-            let mtm = MainThreadMarker::new().expect("thread principal");
-            if let Some(window) = with_editor(|e| e.window.clone()) {
-                bring_to_front(mtm, &window);
-            }
-        }));
-    });
+    insist_on_front();
     window.makeFirstResponder(Some(&canvas));
     window.layoutIfNeeded();
     with_editor(|e| {
@@ -924,7 +969,6 @@ fn show(mtm: MainThreadMarker, cg: CFRetained<CGImage>, doc: Document, project: 
         if crate::prefs::editor_actual_size() {
             e.set_zoom(1.0);
         }
-        // Une image plus grande que la fenêtre (capture défilante) s'ouvre en haut à gauche.
         e.scroll_to_top();
     });
     // Développement : défilement simulé (mesure de la fluidité du dessin).
@@ -973,6 +1017,15 @@ fn symbol_segments(
         control.setToolTip_forSegment(Some(&ns(tip)), i as isize);
     }
     control
+}
+
+fn new_canvas(mtm: MainThreadMarker) -> Retained<Canvas> {
+    let canvas = Canvas::alloc(mtm).set_ivars(());
+    // SAFETY: initialiseur désigné de NSView.
+    let canvas: Retained<Canvas> = unsafe { msg_send![super(canvas), initWithFrame: NSRect::ZERO] };
+    // Depuis macOS 14 une vue ne coupe plus son dessin à ses bords : on le demande.
+    canvas.setClipsToBounds(true);
+    canvas
 }
 
 fn build_window(
@@ -1111,9 +1164,7 @@ fn build_window(
         ];
     });
 
-    let canvas = Canvas::alloc(mtm).set_ivars(());
-    // SAFETY: initialiseur désigné de NSView.
-    let canvas: Retained<Canvas> = unsafe { msg_send![super(canvas), initWithFrame: NSRect::ZERO] };
+    let canvas = new_canvas(mtm);
     // La toile dans une vue défilante zoomable (pincement, ⌘0, ⌘9, ⌘+, ⌘−),
     // centrée quand elle est plus petite que la fenêtre.
     let clip = CenteringClip::alloc(mtm).set_ivars(());
@@ -1122,8 +1173,6 @@ fn build_window(
         unsafe { msg_send![super(clip), initWithFrame: NSRect::ZERO] };
     let scroll = NSScrollView::new(mtm);
     scroll.setContentView(&clip);
-    // Depuis macOS 14 une vue ne coupe plus son dessin à ses bords : on le demande.
-    canvas.setClipsToBounds(true);
     scroll.setDocumentView(Some(&canvas));
     scroll.setHasVerticalScroller(true);
     scroll.setHasHorizontalScroller(true);
@@ -1138,7 +1187,7 @@ fn build_window(
         toolbox_kit::floating_panel::screen_under_mouse(mtm).map(|s| s.visibleFrame().size);
     let max = screen.unwrap_or(NSSize::new(1440.0, 900.0));
     let size = NSSize::new(
-        (points.width + 2.0 * MARGIN).clamp(1180.0_f64.min(max.width * 0.8), max.width * 0.8),
+        (points.width + 2.0 * MARGIN).clamp(1240.0_f64.min(max.width * 0.8), max.width * 0.8),
         (points.height + 2.0 * MARGIN).clamp(420.0, max.height * 0.8),
     );
     // SAFETY: initialiseur désigné de NSWindow.
@@ -1209,6 +1258,22 @@ fn build_window(
             toolbar.insertItemWithItemIdentifier_atIndex(&ns(ITEM_NUMBER), at as isize);
         }
     }
+    // De même pour la rotation, devant le zoom.
+    if !crate::prefs::rotate_item_offered() {
+        crate::prefs::set_rotate_item_offered();
+        let ids: Vec<String> = toolbar
+            .items()
+            .iter()
+            .map(|item| item.itemIdentifier().to_string())
+            .collect();
+        if !ids.iter().any(|id| id == ITEM_ROTATE) {
+            let at = ids
+                .iter()
+                .position(|id| id == ITEM_ZOOM)
+                .unwrap_or(ids.len());
+            toolbar.insertItemWithItemIdentifier_atIndex(&ns(ITEM_ROTATE), at as isize);
+        }
+    }
     window.setDelegate(Some(objc2::runtime::ProtocolObject::from_ref(target)));
     window.center();
     (window, canvas, scroll, tools, color, zoom)
@@ -1264,6 +1329,10 @@ fn dev_pan() {
 /// Dock, barre des menus) avec ses menus Fichier, Présentation et Outils.
 fn enter_editor_mode(mtm: MainThreadMarker, target: &EditorTarget) {
     use toolbox_kit::main_menu;
+    // Menus déjà là : l'éditeur était ouvert.
+    if EDITOR_MODE.with(|m| m.replace(true)) {
+        return;
+    }
     let item =
         |title: &str, action: objc2::runtime::Sel, key: &str, modifiers: NSEventModifierFlags| {
             let item = toolbox_kit::menu_bar::menu_item(mtm, title, Some(action), key);
@@ -1319,6 +1388,9 @@ fn enter_editor_mode(mtm: MainThreadMarker, target: &EditorTarget) {
         "",
         NSEventModifierFlags::empty(),
     ));
+    tools.addItem(&NSMenuItem::separatorItem(mtm));
+    tools.addItem(&item("Pivoter à gauche", sel!(rotateLeft:), "l", cmd));
+    tools.addItem(&item("Pivoter à droite", sel!(rotateRight:), "r", cmd));
     main_menu::add_menu(mtm, "Fichier", &file);
     main_menu::add_menu(mtm, "Présentation", &view);
     main_menu::add_menu(mtm, "Outils", &tools);
@@ -1327,6 +1399,8 @@ fn enter_editor_mode(mtm: MainThreadMarker, target: &EditorTarget) {
 }
 
 thread_local! {
+    /// Les menus de l'éditeur sont en place.
+    static EDITOR_MODE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static FRONT_RETRY: RefCell<Option<toolbox_kit::system::Timer>> = const { RefCell::new(None) };
 }
 
@@ -1334,6 +1408,18 @@ thread_local! {
 /// raccourci, NFF n'est pas l'app active : `activate()` (coopératif) serait
 /// ignoré et la fenêtre resterait cachée derrière l'app courante. L'éditeur
 /// répond à une demande explicite : on prend donc la main.
+/// Le passage en app ordinaire n'est pas immédiat : on insiste un instant après.
+fn insist_on_front() {
+    FRONT_RETRY.with(|t| {
+        *t.borrow_mut() = Some(toolbox_kit::system::after(0.15, || {
+            let mtm = MainThreadMarker::new().expect("thread principal");
+            if let Some(window) = with_editor(|e| e.window.clone()) {
+                bring_to_front(mtm, &window);
+            }
+        }));
+    });
+}
+
 fn bring_to_front(mtm: MainThreadMarker, window: &NSWindow) {
     let app = NSApplication::sharedApplication(mtm);
     #[allow(deprecated)]
@@ -1343,6 +1429,7 @@ fn bring_to_front(mtm: MainThreadMarker, window: &NSWindow) {
 }
 
 fn leave_editor_mode(mtm: MainThreadMarker) {
+    EDITOR_MODE.with(|m| m.set(false));
     for title in ["Fichier", "Présentation", "Outils"] {
         toolbox_kit::main_menu::remove_menu(mtm, title);
     }
@@ -1635,6 +1722,12 @@ impl Editor {
         if self.state.doc.crop.is_some() {
             label.push_str(", recadrée");
         }
+        label.push_str(match self.state.doc.turns {
+            1 => ", pivotée à droite",
+            2 => ", retournée",
+            3 => ", pivotée à gauche",
+            _ => "",
+        });
         label
     }
 
@@ -1696,7 +1789,70 @@ impl Editor {
         self.redraw();
     }
 
-    fn redraw(&self) {
+    /// Une toile neuve à la place de l'ancienne : macOS garde le dernier dessin d'une
+    /// vue et l'étire à sa nouvelle taille en attendant le suivant. Une autre image
+    /// ne doit jamais hériter de ce dessin.
+    fn renew_canvas(&mut self) {
+        let canvas = new_canvas(MainThreadMarker::from(&*self.canvas));
+        self.scroll.setDocumentView(Some(&canvas));
+        self.window.makeFirstResponder(Some(&canvas));
+        let old = std::mem::replace(&mut self.canvas, canvas);
+        // C'est peut-être elle qui traite la touche ou le clic en cours : elle vit
+        // jusqu'à la fin de l'événement.
+        let _ = Retained::autorelease_ptr(old);
+    }
+
+    /// Montre l'image du début, au zoom retenu (100 % ou ajusté).
+    fn show_from_start(&mut self) {
+        self.renew_canvas();
+        self.sync_canvas(true);
+        if crate::prefs::editor_actual_size() {
+            self.set_zoom(1.0);
+        }
+        // Une image plus grande que la fenêtre (capture défilante) s'ouvre en haut à gauche.
+        self.scroll_to_top();
+        self.canvas.setNeedsDisplay(true);
+    }
+
+    /// Un quart de tour de l'image et de tout ce qu'elle porte (annulable par ⌘Z).
+    fn rotate(&mut self, turn: Turn) {
+        self.commit_text();
+        let selection = self
+            .state
+            .crop_selection
+            .map(|c| turn.frame(c, self.state.doc.width, self.state.doc.height));
+        self.state.drag = Drag::None;
+        self.state.live = None;
+        self.record();
+        self.state.doc.rotate(turn);
+        self.set_crop_selection(selection);
+        self.persist();
+        self.redraw();
+    }
+
+    /// L'image suit la rotation du document (rotation, annulation, rétablissement).
+    fn sync_rotation(&mut self) {
+        let turns = self.state.doc.turns;
+        if self.state.turns == turns {
+            return;
+        }
+        let st = &mut self.state;
+        let Some(cg) = render::turned(&st.original, turns) else {
+            tracing::warn!("rotation impossible");
+            return;
+        };
+        st.turns = turns;
+        st.image = NSImage::initWithCGImage_size(
+            NSImage::alloc(),
+            &cg,
+            NSSize::new(st.doc.width, st.doc.height),
+        );
+        st.cg = cg;
+        self.show_from_start();
+    }
+
+    fn redraw(&mut self) {
+        self.sync_rotation();
         // Recadrage appliqué, annulé ou rétabli : la toile suit.
         self.sync_canvas(false);
         self.canvas.setNeedsDisplay(true);
@@ -2092,6 +2248,9 @@ impl Editor {
 
     fn undo(&mut self) {
         if let Some(previous) = self.state.history.undo(&self.state.doc) {
+            if previous.turns != self.state.doc.turns {
+                self.set_crop_selection(None);
+            }
             self.state.doc = previous;
             self.state.selected = None;
             self.persist();
@@ -2101,6 +2260,9 @@ impl Editor {
 
     fn redo(&mut self) {
         if let Some(next) = self.state.history.redo(&self.state.doc) {
+            if next.turns != self.state.doc.turns {
+                self.set_crop_selection(None);
+            }
             self.state.doc = next;
             self.state.selected = None;
             self.persist();
@@ -2231,6 +2393,24 @@ impl Editor {
             _ => None,
         }
     }
+}
+
+/// Développement : ferme l'éditeur comme le bouton rouge.
+pub fn dev_close() {
+    if let Some(window) = with_editor(|e| e.window.clone()) {
+        window.close();
+    }
+}
+
+/// Développement : `left`, `right`, `undo` ou `redo`.
+pub fn dev_rotate(what: &str) {
+    with_editor(|e| match what {
+        "left" => e.rotate(Turn::Left),
+        "right" => e.rotate(Turn::Right),
+        "undo" => e.undo(),
+        "redo" => e.redo(),
+        _ => {}
+    });
 }
 
 /// Développement : un objet de chaque sorte, pour vérifier le rendu et l'export.

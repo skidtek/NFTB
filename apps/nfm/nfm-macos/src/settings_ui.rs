@@ -505,6 +505,7 @@ pub fn general_view(
         Some("Nouveautés :"),
         whats_new::control(mtm, crate::news::NOTES),
     ));
+    rows.push((Some("Mises à jour :"), toolbox_kit::updates::control(mtm)));
     rows.push((Some("Diagnostic :"), toolbox_kit::diagnostic::control(mtm)));
     padded(mtm, &form(mtm, rows), 24.0)
 }

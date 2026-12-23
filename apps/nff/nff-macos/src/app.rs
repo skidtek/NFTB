@@ -15,6 +15,7 @@ use toolbox_kit::global_shortcut::GlobalShortcut;
 use toolbox_kit::hotkey::Shortcut;
 use toolbox_kit::login_item;
 use toolbox_kit::menu_bar::MenuBarIcon;
+use toolbox_kit::screen_overlay::FrozenBackdrop;
 use toolbox_kit::system::{self, Observer};
 use toolbox_kit::toast::Toast;
 use toolbox_kit::toolbox;
@@ -85,6 +86,15 @@ pub struct App {
     capture_mode: std::cell::Cell<Mode>,
     /// Mesure en cours sur l'écran figé.
     measuring: RefCell<Option<crate::measure::Session>>,
+    /// Mode qui attend qu'un menu ait fini de s'effacer.
+    after_menu: std::cell::Cell<Option<Mode>>,
+    /// Mode qui attend son écran figé.
+    freezing: std::cell::Cell<Option<Mode>>,
+    /// L'écran figé où l'on choisit, et les fenêtres d'alors.
+    frozen: RefCell<Option<capture::Frozen>>,
+    frozen_windows: RefCell<Vec<WindowInfo>>,
+    /// L'écran figé affiché sous la barre, ouverte par-dessus un menu.
+    backdrop: RefCell<Option<FrozenBackdrop>>,
     toast: Toast,
     settings_window: RefCell<Option<SettingsUi>>,
     settings_target: Retained<SettingsTarget>,
@@ -133,6 +143,11 @@ impl App {
             purpose: std::cell::Cell::new(Purpose::Shot),
             capture_mode: std::cell::Cell::new(Mode::Area),
             measuring: RefCell::default(),
+            after_menu: std::cell::Cell::new(None),
+            freezing: std::cell::Cell::new(None),
+            frozen: RefCell::default(),
+            frozen_windows: RefCell::default(),
+            backdrop: RefCell::default(),
             toast: Toast::new(mtm),
             settings_window: RefCell::default(),
             settings_target: SettingsTarget::new(mtm),
@@ -188,8 +203,35 @@ impl App {
                 }
                 if std::env::var_os("NFF_DEV_EDITOR_DEMO").is_some() {
                     crate::editor::add_demo_items();
+                    // NFF_DEV_EDITOR_ROTATE="right right left" : rotations à la suite.
+                    for turn in std::env::var("NFF_DEV_EDITOR_ROTATE")
+                        .unwrap_or_default()
+                        .split(' ')
+                    {
+                        crate::editor::dev_rotate(turn);
+                    }
                 }
             }
+        }
+        // Développement : une autre image, 3 s après, dans le même éditeur (comme deux
+        // captures de suite). NFF_DEV_EDITOR_CLOSE : la fenêtre est fermée entre les deux.
+        if std::env::var_os("NFF_DEV_EDITOR_NEXT").is_some() {
+            if std::env::var_os("NFF_DEV_EDITOR_CLOSE").is_some() {
+                std::mem::forget(system::after(2.0, crate::editor::dev_close));
+            }
+            std::mem::forget(system::after(3.0, || {
+                let path = std::env::var_os("NFF_DEV_EDITOR_NEXT").unwrap_or_default();
+                let path = std::path::Path::new(&path);
+                let Some(image) = capture::load(path) else {
+                    return;
+                };
+                let (w, h) = capture::pixel_size(&image);
+                let points = objc2_foundation::NSSize::new(w as f64, h as f64);
+                let mtm = MainThreadMarker::new().expect("thread principal");
+                if let Err(message) = crate::editor::open_shot(mtm, &image, points, path) {
+                    tracing::warn!(%message, "éditeur non ouvert");
+                }
+            }));
         }
         // Développement : ouvre le panneau de la pipette sur l'orange de la spec.
         if std::env::var_os("NFF_DEV_COLOR").is_some() {
@@ -208,8 +250,31 @@ impl App {
     }
 
     fn dev_open(&self) {
+        // NFF_DEV_SELECT="x,y,l,h" : 1,5 s après, trace cette zone (points AppKit) sur
+        // le calque, ou clique en x,y si elle est vide.
+        if std::env::var_os("NFF_DEV_SELECT").is_some() {
+            std::mem::forget(system::after(1.5, || {
+                use toolbox_kit::screen_overlay::OverlayEvent as E;
+                let zone: Vec<f64> = std::env::var("NFF_DEV_SELECT")
+                    .unwrap_or_default()
+                    .split(',')
+                    .filter_map(|p| p.trim().parse().ok())
+                    .collect();
+                let [x, y, w, h] = zone[..] else { return };
+                let point = objc2_foundation::NSPoint::new;
+                with(|a| {
+                    a.overlay_event(E::Moved(point(x, y)));
+                    a.overlay_event(E::Down(point(x, y)));
+                    a.overlay_event(E::Up(point(x + w, y + h)));
+                });
+            }));
+        }
         let what = std::env::var("NFF_DEV_OPEN").unwrap_or_default();
         match what.as_str() {
+            "area" => self.run_mode(Mode::Area),
+            "window" => self.run_mode(Mode::Window),
+            "screen" => self.run_mode(Mode::Screen),
+            "measure" => self.run_mode(Mode::Measure),
             "history" => self.open_history(),
             "colors" => self.open_colors(),
             "settings" => self.open_settings(),
@@ -291,16 +356,36 @@ impl App {
 
     // --- Modes ----------------------------------------------------------------------
 
+    /// Un mode choisi dans un menu, ou demandé par OFA : le menu finit de s'effacer
+    /// avant qu'on photographie l'écran.
+    pub fn run_mode_after_menu(&self, mode: Mode) {
+        self.after_menu.set(Some(mode));
+        *self.capture_timer.borrow_mut() = Some(system::after(MENU_FADE_SECONDS, || {
+            with(|a| {
+                if let Some(mode) = a.after_menu.take() {
+                    a.run_mode(mode);
+                }
+            });
+        }));
+    }
+
     /// Un mode lancé (raccourci, menu, barre, URL).
     pub fn run_mode(&self, mode: Mode) {
         tracing::info!(mode = mode.id(), "mode");
+        self.after_menu.set(None);
         if mode == Mode::Bar {
-            let shortcuts: Vec<(Mode, Option<Shortcut>)> =
-                Mode::ALL.iter().map(|m| (*m, self.shortcut(*m))).collect();
-            self.bar.toggle(&shortcuts);
+            self.toggle_bar();
             return;
         }
+        // Barre ouverte sur un écran figé : on choisit dessus. Gardé affiché jusqu'au
+        // calque, pour que l'écran en direct ne réapparaisse pas entre les deux.
+        let backdrop = self.backdrop.take();
+        let frozen = backdrop.as_ref().and_then(|_| self.frozen.take());
+        // La barre part : lui laisser le temps de disparaître de l'image.
+        let settle = self.bar.is_visible();
         self.bar.dismiss();
+        self.freezing.set(None);
+        *self.frozen.borrow_mut() = None;
         if matches!(
             mode,
             Mode::Area | Mode::Window | Mode::Screen | Mode::Scroll | Mode::Text | Mode::Measure
@@ -319,6 +404,23 @@ impl App {
                 Mode::Measure => Purpose::Freeze,
                 _ => Purpose::Shot,
             });
+            // La capture défilante a besoin de l'écran en direct.
+            if let Some(frozen) = frozen.filter(|_| mode != Mode::Scroll) {
+                *self.frozen.borrow_mut() = Some(frozen);
+            } else if prefs::freeze_screen()
+                && matches!(mode, Mode::Area | Mode::Window | Mode::Text)
+            {
+                self.freezing.set(Some(mode));
+                if settle {
+                    *self.capture_timer.borrow_mut() =
+                        Some(system::after(SETTLE_SECONDS, || with(App::freeze)));
+                } else {
+                    // Tout de suite, avant la moindre fenêtre de NFF : un menu ouvert se
+                    // ferme dès que le calque prend le clavier.
+                    self.freeze();
+                }
+                return;
+            }
             match mode {
                 Mode::Area | Mode::Text => self.start_area(),
                 Mode::Scroll => self.start_area_or_window(),
@@ -343,6 +445,37 @@ impl App {
                     }
                 }
             }
+        }
+    }
+
+    /// Ouvre ou ferme la barre. Elle prend le clavier, ce qui ferme un menu ouvert :
+    /// dans ce cas seulement, l'écran est d'abord figé, et reste affiché dessous.
+    fn toggle_bar(&self) {
+        self.freezing.set(None);
+        let menu_open = || {
+            windows::with_menus(main_height(self.mtm))
+                .iter()
+                .any(|w| w.menu)
+        };
+        if !self.bar.is_visible()
+            && prefs::freeze_screen()
+            && capture::has_permission()
+            && menu_open()
+        {
+            self.purpose.set(Purpose::Shot);
+            self.freezing.set(Some(Mode::Bar));
+            self.freeze();
+            return;
+        }
+        let shortcuts: Vec<(Mode, Option<Shortcut>)> =
+            Mode::ALL.iter().map(|m| (*m, self.shortcut(*m))).collect();
+        self.bar.toggle(&shortcuts);
+    }
+
+    /// La barre s'est fermée (⎋, clic ailleurs) : l'écran figé dessous part avec elle.
+    pub fn bar_closed(&self) {
+        if self.backdrop.take().is_some() {
+            *self.frozen.borrow_mut() = None;
         }
     }
 
@@ -509,6 +642,7 @@ impl App {
             export_scale: prefs::export_scale(),
             convert_srgb: prefs::convert_srgb(),
             hide_desktop_icons: prefs::hide_desktop_icons(),
+            freeze_screen: prefs::freeze_screen(),
             thumbnail_corner: prefs::thumbnail_corner(),
             capture_sound: prefs::capture_sound(),
             scroll_speed: prefs::scroll_speed(),
@@ -705,6 +839,9 @@ struct CurrentShot {
     history: Option<i64>,
 }
 
+/// Durée du fondu d'un menu qui se ferme.
+const MENU_FADE_SECONDS: f64 = 0.25;
+
 /// Le calque retire ses fenêtres ; on laisse l'écran se redessiner avant de capturer.
 const SETTLE_SECONDS: f64 = 0.05;
 
@@ -788,9 +925,94 @@ impl App {
         false
     }
 
+    /// Photographie les écrans avant de montrer le calque.
+    fn freeze(&self) {
+        let height = main_height(self.mtm);
+        let windows = windows::with_menus(height);
+        // Mode fenêtre : les menus ouverts et la fenêtre active changent d'aspect dès que
+        // le calque arrive, on les prend seuls maintenant.
+        let alone = if matches!(self.freezing.get(), Some(Mode::Window | Mode::Bar)) {
+            let menus = windows.iter().filter(|w| w.menu);
+            let front = windows.iter().find(|w| !w.menu);
+            menus.chain(front).cloned().collect()
+        } else {
+            Vec::new()
+        };
+        *self.frozen_windows.borrow_mut() = windows;
+        let screens = objc2_app_kit::NSScreen::screens(self.mtm)
+            .iter()
+            .map(|s| to_rect(s.frame()))
+            .collect();
+        let hide_icons = prefs::hide_desktop_icons() && self.purpose.get() == Purpose::Shot;
+        capture::freeze(screens, alone, height, hide_icons, |result| {
+            with(|a| a.freeze_done(result));
+        });
+    }
+
+    /// Les écrans sont figés : on choisit dessus. Sans image, comme avant, en direct.
+    fn freeze_done(&self, result: Result<capture::Frozen, String>) {
+        let Some(mode) = self.freezing.take() else {
+            return;
+        };
+        match result {
+            Ok(mut frozen) => {
+                for menu in self
+                    .frozen_windows
+                    .borrow_mut()
+                    .iter_mut()
+                    .filter(|w| w.menu)
+                {
+                    menu.rect = frozen.trim(menu.id, menu.rect);
+                }
+                *self.frozen.borrow_mut() = Some(frozen);
+            }
+            Err(message) => tracing::warn!(%message, "écran non figé"),
+        }
+        match mode {
+            Mode::Bar => {
+                if self.frozen.borrow().is_some() {
+                    let images = self.frozen_images();
+                    *self.backdrop.borrow_mut() = Some(FrozenBackdrop::show(self.mtm, &images));
+                }
+                let shortcuts: Vec<(Mode, Option<Shortcut>)> =
+                    Mode::ALL.iter().map(|m| (*m, self.shortcut(*m))).collect();
+                self.bar.show(&shortcuts);
+            }
+            Mode::Window => self.start_window(),
+            _ => self.start_area(),
+        }
+    }
+
+    /// Les images de l'écran figé, à leur place.
+    fn frozen_images(&self) -> Vec<(objc2_foundation::NSRect, Retained<objc2_app_kit::NSImage>)> {
+        self.frozen
+            .borrow()
+            .iter()
+            .flat_map(|f| &f.screens)
+            .map(|(place, image)| {
+                let place = to_ns(*place);
+                (
+                    place,
+                    objc2_app_kit::NSImage::initWithCGImage_size(
+                        <objc2_app_kit::NSImage as objc2::AnyThread>::alloc(),
+                        image,
+                        place.size,
+                    ),
+                )
+            })
+            .collect()
+    }
+
+    /// Le calque de sélection, sur l'écran figé s'il y en a un.
+    fn show_overlay(&self) {
+        let images = self.frozen_images();
+        self.overlay
+            .show_frozen(|event| with(|a| a.overlay_event(event)), true, &images);
+    }
+
     fn start_area(&self) {
         *self.selecting.borrow_mut() = Selecting::Area { start: None };
-        self.overlay.show(|event| with(|a| a.overlay_event(event)));
+        self.show_overlay();
         self.overlay.set_selection(None, None);
     }
 
@@ -818,12 +1040,16 @@ impl App {
     }
 
     fn start_window(&self) {
-        let windows = windows::on_screen(main_height(self.mtm));
+        let windows = if self.frozen.borrow().is_some() {
+            self.frozen_windows.take()
+        } else {
+            windows::on_screen(main_height(self.mtm))
+        };
         *self.selecting.borrow_mut() = Selecting::Window {
             windows,
             hover: None,
         };
-        self.overlay.show(|event| with(|a| a.overlay_event(event)));
+        self.show_overlay();
         let mouse = objc2_app_kit::NSEvent::mouseLocation();
         self.overlay_event(toolbox_kit::screen_overlay::OverlayEvent::Moved(mouse));
     }
@@ -840,26 +1066,42 @@ impl App {
     fn schedule_capture(&self, pending: Pending) {
         self.pending.set(Some(pending));
         *self.capture_timer.borrow_mut() = Some(system::after(SETTLE_SECONDS, || {
-            with(|a| match a.pending.take() {
-                // Capture défilante : la zone choisie lance la session (calque parti).
-                Some(Pending::Rect(rect)) if a.purpose.get() == Purpose::Scroll => {
-                    crate::scroll::start(a.mtm, rect, main_height(a.mtm));
+            with(|a| {
+                let pending = a.pending.take();
+                // Prise dans l'écran figé : telle qu'on la voyait en la choisissant.
+                let shot = match (a.frozen.take(), &pending) {
+                    (Some(frozen), Some(Pending::Rect(rect))) => frozen.cut(*rect),
+                    (Some(frozen), Some(Pending::Window { id, shadow })) => {
+                        frozen.window(*id, *shadow)
+                    }
+                    _ => None,
+                };
+                if let Some(shot) = shot {
+                    a.capture_done(Ok(shot));
+                    return;
                 }
-                // La mesure et le texte gardent l'écran tel quel.
-                Some(Pending::Rect(rect))
-                    if prefs::hide_desktop_icons() && a.purpose.get() == Purpose::Shot =>
-                {
-                    capture::capture_rect_without_icons(rect, main_height(a.mtm));
+                match pending {
+                    // Capture défilante : la zone choisie lance la session (calque parti).
+                    Some(Pending::Rect(rect)) if a.purpose.get() == Purpose::Scroll => {
+                        crate::scroll::start(a.mtm, rect, main_height(a.mtm));
+                    }
+                    // La mesure et le texte gardent l'écran tel quel.
+                    Some(Pending::Rect(rect))
+                        if prefs::hide_desktop_icons() && a.purpose.get() == Purpose::Shot =>
+                    {
+                        capture::capture_rect_without_icons(rect, main_height(a.mtm));
+                    }
+                    Some(Pending::Rect(rect)) => capture::capture_rect(rect, main_height(a.mtm)),
+                    Some(Pending::Window { id, shadow }) => capture::capture_window(id, shadow),
+                    None => {}
                 }
-                Some(Pending::Rect(rect)) => capture::capture_rect(rect, main_height(a.mtm)),
-                Some(Pending::Window { id, shadow }) => capture::capture_window(id, shadow),
-                None => {}
             })
         }));
     }
 
     fn cancel_selection(&self) {
         *self.selecting.borrow_mut() = Selecting::None;
+        *self.frozen.borrow_mut() = None;
         self.purpose.set(Purpose::Shot);
         self.overlay.hide();
         tracing::info!("capture annulée");
@@ -1487,8 +1729,17 @@ impl App {
             return;
         };
         *self.measuring.borrow_mut() = Some(crate::measure::Session::new(frozen));
-        self.overlay
-            .show_with(|event| with(|a| a.measure_event(event)), false);
+        let place = screen.frame();
+        let image = objc2_app_kit::NSImage::initWithCGImage_size(
+            <objc2_app_kit::NSImage as objc2::AnyThread>::alloc(),
+            &shot.image,
+            place.size,
+        );
+        self.overlay.show_frozen(
+            |event| with(|a| a.measure_event(event)),
+            false,
+            &[(place, image)],
+        );
         let mouse = objc2_app_kit::NSEvent::mouseLocation();
         self.measure_event(toolbox_kit::screen_overlay::OverlayEvent::Moved(mouse));
     }

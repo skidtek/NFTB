@@ -63,6 +63,7 @@ pub fn fill(mtm: MainThreadMarker, menu: &NSMenu, trusted: bool, icons: Option<&
         Some(sel!(openWhatsNew:)),
         "",
     ));
+    menu.addItem(&toolbox_kit::updates::menu_item(mtm));
     menu.addItem(&menu_item(mtm, "Réglages…", Some(sel!(openSettings:)), ","));
     menu.addItem(&menu_item(
         mtm,

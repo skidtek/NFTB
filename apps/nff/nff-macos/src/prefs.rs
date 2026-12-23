@@ -138,6 +138,17 @@ pub fn set_number_item_offered() {
     defaults().setBool_forKey(true, &ns(NUMBER_ITEM_OFFERED));
 }
 
+const ROTATE_ITEM_OFFERED: &str = "editorRotateItemOffered";
+
+/// Même principe pour les boutons de rotation.
+pub fn rotate_item_offered() -> bool {
+    bool_or(ROTATE_ITEM_OFFERED, false)
+}
+
+pub fn set_rotate_item_offered() {
+    defaults().setBool_forKey(true, &ns(ROTATE_ITEM_OFFERED));
+}
+
 /// Taille de la barre de capture (Standard par défaut).
 pub fn bar_size() -> BarSize {
     string(BAR_SIZE).map_or_else(BarSize::default, |code| BarSize::from_code(&code))
@@ -349,6 +360,18 @@ pub fn convert_srgb() -> bool {
 
 pub fn set_convert_srgb(on: bool) {
     defaults().setBool_forKey(on, &ns(CONVERT_SRGB));
+}
+
+const FREEZE_SCREEN: &str = "freezeScreen";
+
+/// Écran figé au raccourci, pendant qu'on choisit la zone ou la fenêtre (vrai par
+/// défaut) : un menu ouvert reste dans la capture.
+pub fn freeze_screen() -> bool {
+    bool_or(FREEZE_SCREEN, true)
+}
+
+pub fn set_freeze_screen(on: bool) {
+    defaults().setBool_forKey(on, &ns(FREEZE_SCREEN));
 }
 
 pub fn hide_desktop_icons() -> bool {

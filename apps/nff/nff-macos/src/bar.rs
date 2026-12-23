@@ -351,6 +351,7 @@ impl CaptureBar {
         // pour vérifier son dessin : NFF_DEV_CAPTURABLE=1).
         panel.set_hidden_from_screen_sharing(std::env::var_os("NFF_DEV_CAPTURABLE").is_none());
         panel.set_key_handler(key_handler);
+        panel.set_on_close(|| app::with(|a| a.bar_closed()));
         let target = BarTarget::new(mtm);
         let size = prefs::bar_size();
         let (content, parts) = build(mtm, &target, size);

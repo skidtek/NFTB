@@ -12,6 +12,13 @@ pub const NOTES: Notes = Notes {
     },
     features: &[
         Feature {
+            version: "0.7.0",
+            title: "Vos outils, prêts en quelques secondes",
+            text: "OFA télécharge maintenant les outils prêts à l'emploi : plus besoin de Xcode ni de Rust. Chacun garde sa propre version, et en mettre un à jour ne touche pas aux autres. Pour compiler vous-même : Réglages → Mises à jour → Outils.",
+            image: include_bytes!("../nouveautes/telechargement.jpg"),
+            image_label: "Fenêtre One For All : la carte de NFM propose sa mise à jour, avec son propre numéro de version",
+        },
+        Feature {
             version: "0.6.0",
             title: "Un problème ? OFA s'explique",
             text: "Réglages → Général → Diagnostic : copiez un résumé à joindre à votre message, ou gardez un journal détaillé. Dans le Terminal, l'option --help dit le reste. Rien n'est envoyé, et rien de personnel n'y figure.",

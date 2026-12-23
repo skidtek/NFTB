@@ -34,6 +34,7 @@ define_class!(
             App::install(mtm, menu);
             // Déjà servi sur ce Mac : c'est une mise à jour, pas une installation.
             whats_new::show_after_update(mtm, crate::news::NOTES, existing_user);
+            toolbox_kit::updates::start(mtm);
             tracing::info!("icône de barre des menus prête");
         }
 

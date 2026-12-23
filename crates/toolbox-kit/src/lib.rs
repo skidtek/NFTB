@@ -17,6 +17,9 @@ pub mod diagnostic;
 pub mod diagnostic_text;
 #[cfg(target_os = "macos")]
 pub mod dialogs;
+/// Télécharge et vérifie une version publiée (hors du thread principal).
+#[cfg(target_os = "macos")]
+pub mod download;
 #[cfg(target_os = "macos")]
 pub mod floating_panel;
 #[cfg(target_os = "macos")]
@@ -33,6 +36,8 @@ pub mod main_menu;
 pub mod menu_bar;
 #[cfg(target_os = "macos")]
 pub mod quick_look;
+/// Pur Rust : testé partout.
+pub mod release;
 /// Pur Rust : testé partout.
 pub mod release_notes;
 #[cfg(target_os = "macos")]
@@ -51,5 +56,7 @@ pub mod system;
 pub mod toast;
 #[cfg(target_os = "macos")]
 pub mod toolbox;
+#[cfg(target_os = "macos")]
+pub mod updates;
 #[cfg(target_os = "macos")]
 pub mod whats_new;

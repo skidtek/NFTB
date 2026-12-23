@@ -827,11 +827,6 @@ pub fn set_sidebar_current(name: &str) {
     reload_sidebar();
 }
 
-/// La barre latérale disparaît avec la fenêtre de l'éditeur.
-pub fn close_sidebar() {
-    SIDEBAR.with(|s| s.borrow_mut().take());
-}
-
 fn reload_sidebar() {
     let Some(table) = SIDEBAR.with(|s| s.borrow().as_ref().map(|s| s.table.clone())) else {
         return;

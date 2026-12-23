@@ -730,6 +730,10 @@ fn general(
                 whats_new::control(mtm, crate::news::NOTES),
             ],
             [
+                label(mtm, "Mises à jour :"),
+                toolbox_kit::updates::control(mtm),
+            ],
+            [
                 label(mtm, "Diagnostic :"),
                 toolbox_kit::diagnostic::control(mtm),
             ],

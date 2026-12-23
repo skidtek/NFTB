@@ -10,9 +10,10 @@ use objc2::runtime::{AnyObject, Bool, NSObject};
 use objc2::{DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send};
 use objc2_app_kit::{
     NSApplication, NSBackingStoreType, NSBezierPath, NSColor, NSCursor, NSEvent, NSFont,
-    NSFontAttributeName, NSForegroundColorAttributeName, NSPanel, NSResponder, NSScreen,
-    NSScreenSaverWindowLevel, NSStringDrawing, NSView, NSWindingRule, NSWindow,
-    NSWindowCollectionBehavior, NSWindowSharingType, NSWindowStyleMask,
+    NSFontAttributeName, NSForegroundColorAttributeName, NSImage, NSImageScaling, NSImageView,
+    NSPanel, NSPopUpMenuWindowLevel, NSResponder, NSScreen, NSScreenSaverWindowLevel,
+    NSStringDrawing, NSView, NSWindingRule, NSWindow, NSWindowCollectionBehavior,
+    NSWindowSharingType, NSWindowStyleMask,
 };
 use objc2_foundation::{NSAttributedStringKey, NSDictionary, NSPoint, NSRect, NSSize, NSString};
 
@@ -242,6 +243,71 @@ struct Layer {
     view: Retained<OverlayView>,
 }
 
+/// Une fenêtre vide qui couvre un écran.
+fn cover(mtm: MainThreadMarker, frame: NSRect) -> Retained<OverlayWindow> {
+    let this = OverlayWindow::alloc(mtm).set_ivars(());
+    // SAFETY: initialiseur désigné de NSWindow, hérité par NSPanel.
+    let window: Retained<OverlayWindow> = unsafe {
+        msg_send![
+            super(this),
+            initWithContentRect: frame,
+            styleMask: NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel,
+            backing: NSBackingStoreType::Buffered,
+            defer: false
+        ]
+    };
+    // SAFETY: on garde la référence ; AppKit ne doit pas la libérer.
+    unsafe { window.setReleasedWhenClosed(false) };
+    window.setOpaque(false);
+    window.setBackgroundColor(Some(&NSColor::clearColor()));
+    window.setHasShadow(false);
+    window.setIgnoresMouseEvents(false);
+    // Jamais dans une capture ni un partage d'écran.
+    window.setSharingType(NSWindowSharingType::None);
+    window.setCollectionBehavior(
+        NSWindowCollectionBehavior::CanJoinAllSpaces
+            | NSWindowCollectionBehavior::FullScreenAuxiliary
+            | NSWindowCollectionBehavior::Stationary,
+    );
+    window
+}
+
+/// L'image d'un écran, étirée à sa taille en points.
+fn picture(mtm: MainThreadMarker, image: &NSImage, size: NSSize) -> Retained<NSImageView> {
+    let view = NSImageView::imageViewWithImage(image, mtm);
+    view.setImageScaling(NSImageScaling::ScaleAxesIndependently);
+    view.setFrame(NSRect::new(NSPoint::ZERO, size));
+    view
+}
+
+/// Des écrans figés, sous un panneau flottant (barre d'outils, palette) qu'on affiche
+/// ensuite. Un clic dessus lui prend le clavier, et le panneau se ferme donc comme
+/// après un clic ailleurs. Les images partent avec la valeur.
+pub struct FrozenBackdrop(Vec<Retained<OverlayWindow>>);
+
+impl FrozenBackdrop {
+    /// `images` : cadre de l'écran en points globaux, et son image.
+    pub fn show(mtm: MainThreadMarker, images: &[(NSRect, Retained<NSImage>)]) -> Self {
+        let windows = images.iter().map(|(frame, image)| {
+            let window = cover(mtm, *frame);
+            window.setLevel(NSPopUpMenuWindowLevel);
+            window.setContentView(Some(&picture(mtm, image, frame.size)));
+            window.setFrame_display(*frame, true);
+            window.orderFrontRegardless();
+            window
+        });
+        Self(windows.collect())
+    }
+}
+
+impl Drop for FrozenBackdrop {
+    fn drop(&mut self) {
+        for window in &self.0 {
+            window.orderOut(None);
+        }
+    }
+}
+
 /// Le calque, un par écran, créé à chaque présentation.
 pub struct ScreenOverlay {
     mtm: MainThreadMarker,
@@ -267,40 +333,40 @@ impl ScreenOverlay {
 
     /// `veil` : assombrir l'écran autour des cadres (capture) ou non (mesure).
     pub fn show_with(&self, handler: OverlayHandler, veil: bool) {
+        self.show_frozen(handler, veil, &[]);
+    }
+
+    /// Comme `show_with`, par-dessus une image figée des écrans (cadre en points
+    /// globaux, image) : ce qui bouge ou se ferme dessous (menu ouvert, survol) reste
+    /// visible comme au moment de l'image. Un écran sans image reste en direct.
+    pub fn show_frozen(
+        &self,
+        handler: OverlayHandler,
+        veil: bool,
+        images: &[(NSRect, Retained<NSImage>)],
+    ) {
         self.hide();
         HANDLER.with(|h| h.set(Some(handler)));
         let mtm = self.mtm;
         let mut layers = Vec::new();
         for screen in NSScreen::screens(mtm).iter() {
             let frame = screen.frame();
-            let this = OverlayWindow::alloc(mtm).set_ivars(());
-            // SAFETY: initialiseur désigné de NSWindow, hérité par NSPanel.
-            let window: Retained<OverlayWindow> = unsafe {
-                msg_send![
-                    super(this),
-                    initWithContentRect: frame,
-                    styleMask: NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel,
-                    backing: NSBackingStoreType::Buffered,
-                    defer: false
-                ]
-            };
-            // SAFETY: on garde la référence ; AppKit ne doit pas la libérer.
-            unsafe { window.setReleasedWhenClosed(false) };
+            let window = cover(mtm, frame);
             window.setLevel(NSScreenSaverWindowLevel);
-            window.setOpaque(false);
-            window.setBackgroundColor(Some(&NSColor::clearColor()));
-            window.setHasShadow(false);
-            window.setIgnoresMouseEvents(false);
-            // Jamais dans une capture ni un partage d'écran.
-            window.setSharingType(NSWindowSharingType::None);
-            window.setCollectionBehavior(
-                NSWindowCollectionBehavior::CanJoinAllSpaces
-                    | NSWindowCollectionBehavior::FullScreenAuxiliary
-                    | NSWindowCollectionBehavior::Stationary,
-            );
             let view = OverlayView::new(mtm, NSRect::new(NSPoint::ZERO, frame.size));
             view.ivars().no_veil.set(!veil);
-            window.setContentView(Some(&view));
+            match images.iter().find(|(place, _)| same_place(*place, frame)) {
+                Some((_, image)) => {
+                    // L'image dans sa propre vue : elle n'est pas redessinée quand la
+                    // sélection bouge.
+                    let back = picture(mtm, image, frame.size);
+                    let both = NSView::initWithFrame(NSView::alloc(mtm), view.frame());
+                    both.addSubview(&back);
+                    both.addSubview(&view);
+                    window.setContentView(Some(&both));
+                }
+                None => window.setContentView(Some(&view)),
+            }
             window.setFrame_display(frame, true);
             window.orderFrontRegardless();
             layers.push(Layer { window, view });
@@ -360,6 +426,13 @@ impl ScreenOverlay {
             layer.view.setNeedsDisplay(true);
         }
     }
+}
+
+fn same_place(a: NSRect, b: NSRect) -> bool {
+    (a.origin.x - b.origin.x).abs() < 1.0
+        && (a.origin.y - b.origin.y).abs() < 1.0
+        && (a.size.width - b.size.width).abs() < 1.0
+        && (a.size.height - b.size.height).abs() < 1.0
 }
 
 fn contains(frame: NSRect, point: NSPoint) -> bool {

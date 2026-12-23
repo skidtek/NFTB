@@ -241,6 +241,7 @@ impl App {
         app.purge();
         app.tick();
         whats_new::show_after_update(mtm, news::NOTES, existing_user);
+        toolbox_kit::updates::start(mtm);
         // Développement : ouvre le bandeau au lancement (mesure du temps d'ouverture).
         if std::env::var_os("NFP_OPEN_ON_LAUNCH").is_some() {
             // Ouverture à froid, fermeture, puis ouverture à chaud. Les minuteurs

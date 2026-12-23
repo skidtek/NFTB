@@ -12,7 +12,7 @@ use objc2_app_kit::{
     NSTextField, NSUserInterfaceItemIdentification, NSUserInterfaceLayoutOrientation, NSView,
 };
 use objc2_foundation::{NSArray, NSObjectProtocol, NSRect, NSSize, NSString};
-use ofa_core::github::Interval;
+use ofa_core::github::{Interval, Origin};
 use ofa_core::state::{Entry, ToolState};
 use ofa_core::{APP_NAME, FULL_NAME};
 use toolbox_kit::accent::{self, Accent, PRESETS};
@@ -59,6 +59,8 @@ pub struct SettingsState {
     pub source_valid: bool,
     /// Le dossier source est un clone de NFTB (`git pull` possible).
     pub source_can_pull: bool,
+    /// D'où viennent les outils : GitHub, ou le dossier source.
+    pub origin: Origin,
     pub check_github: bool,
     pub check_interval: Interval,
     pub last_check: Option<i64>,
@@ -187,6 +189,13 @@ define_class!(
         #[unsafe(method(resetInstallDir:))]
         fn reset_install_dir(&self, _sender: Option<&AnyObject>) {
             app::with(crate::app::App::reset_install_dir);
+        }
+
+        #[unsafe(method(originChanged:))]
+        fn origin_changed(&self, sender: &NSPopUpButton) {
+            if let Some(origin) = Origin::ALL.get(sender.indexOfSelectedItem() as usize) {
+                app::with(|a| a.set_origin(*origin));
+            }
         }
 
         #[unsafe(method(checkGitHubChanged:))]
@@ -715,15 +724,15 @@ fn catalog(
     let list = scrolling_list(mtm, &rows, "Catalogue vide.", LIST_SIZE);
     let explain = small(
         mtm,
-        "Chaque outil se compile depuis son code source : clonez le dépôt, puis lancez la commande dans son dossier. Le catalogue s'enrichit à chaque nouvel outil.",
+        "Chaque outil s'installe d'un clic depuis la fenêtre One For All. Pour le compiler vous-même : clonez le dépôt, puis lancez la commande dans son dossier.",
         &NSColor::secondaryLabelColor(),
     );
     explain.setPreferredMaxLayoutWidth(LIST_SIZE.width);
     padded(mtm, &column(mtm, &[&list, &explain]))
 }
 
-/// Dossier source, vérification GitHub (coupée par défaut), pastille et fin de
-/// compilation.
+/// Origine des outils (et dossier source s'il sert), dossier d'installation,
+/// vérification GitHub (coupée par défaut), pastille et fin d'installation.
 fn updates(
     mtm: MainThreadMarker,
     target: &SettingsTarget,
@@ -774,6 +783,31 @@ fn updates(
     let folder_buttons = row(mtm, &[&choose, &reset]);
     let folder = column(mtm, &[&path, &folder_buttons, &folder_note]);
 
+    let origin =
+        NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), NSRect::ZERO, false);
+    for choice in Origin::ALL {
+        origin.addItemWithTitle(&ns(choice.label()));
+    }
+    origin.selectItemAtIndex(
+        Origin::ALL
+            .iter()
+            .position(|o| *o == state.origin)
+            .unwrap_or(0) as isize,
+    );
+    wire(&origin, target, sel!(originChanged:), "origin");
+    let origin_note = note(
+        match state.origin {
+            Origin::Download => {
+                "Chaque outil est téléchargé seul, à sa propre version. OFA vérifie qu'il est signé par SKStudio avant de l'installer."
+            }
+            Origin::Source => {
+                "Pour les développeurs : OFA compile les outils à partir du dossier source. Demande Xcode et Rust."
+            }
+        },
+        &secondary,
+    );
+    let origin_rows = column(mtm, &[&origin, &origin_note]);
+
     let install_path = path_field(&state.install_dir);
     let install_choose = button(
         mtm,
@@ -807,14 +841,14 @@ fn updates(
 
     let github = checkbox(
         mtm,
-        "Vérifier aussi les versions publiées sur GitHub",
+        "Vérifier automatiquement",
         state.check_github,
         target,
         sel!(checkGitHubChanged:),
         "github",
     );
     let github_note = note(
-        "Seul accès réseau d'OFA : il lit la liste des versions de github.com/skidtek/NFTB, sans rien envoyer sur vous. Décoché, aucune requête.",
+        "OFA lit la liste des versions de github.com/skidtek/NFTB, sans rien envoyer sur vous. Décoché, aucune requête sans un clic.",
         &secondary,
     );
     let interval =
@@ -832,7 +866,6 @@ fn updates(
     wire(&interval, target, sel!(checkIntervalChanged:), "interval");
     interval.setToolTip(Some(&ns("Fréquence des vérifications sur GitHub")));
     let now = button(mtm, "Vérifier maintenant", target, sel!(checkNow:), "now");
-    now.setEnabled(state.check_github);
     let last = state.last_check.map_or_else(
         || "Jamais vérifié.".to_owned(),
         |t| {
@@ -856,21 +889,22 @@ fn updates(
     );
     let notify = checkbox(
         mtm,
-        "Faire rebondir l'icône du Dock à la fin d'une compilation",
+        "Faire rebondir l'icône du Dock à la fin d'une installation",
         state.notify_build_done,
         target,
         sel!(notifyBuildDoneChanged:),
         "notify",
     );
-    form(
-        mtm,
-        vec![
-            [label(mtm, "Dossier source :"), folder],
-            [label(mtm, "Dossier d'installation :"), install],
-            [label(mtm, "GitHub :"), github_rows],
-            [label(mtm, "Prévenir :"), column(mtm, &[&badge, &notify])],
-        ],
-    )
+    let mut rows = vec![[label(mtm, "Outils :"), origin_rows]];
+    if state.origin == Origin::Source {
+        rows.push([label(mtm, "Dossier source :"), folder]);
+    }
+    rows.extend([
+        [label(mtm, "Dossier d'installation :"), install],
+        [label(mtm, "Nouvelles versions :"), github_rows],
+        [label(mtm, "Prévenir :"), column(mtm, &[&badge, &notify])],
+    ]);
+    form(mtm, rows)
 }
 
 /// Ce qu'on dit sous un raccourci : refus récent, conflit, ou inactif.

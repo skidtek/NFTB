@@ -4,11 +4,11 @@ La boîte à outils de SKStudio : des petites apps macOS natives, écrites en Ru
 
 | App | Ce qu'elle fait | Version | Télécharger |
 | --- | --- | --- | --- |
-| [OFA — One For All](apps/ofa) | Le lanceur : retrouve, pilote et met à jour les outils de la boîte. | 0.6.0 | [OFA.dmg](https://github.com/skidtek/NFTB/releases/download/ofa-v0.6.0/OFA-0.6.0.dmg) |
-| [NFM — Never Forget Meeting](apps/nfm) | Alerte plein écran avant chaque réunion de votre agenda, avec « Rejoindre » en un clic. | 0.4.0 | [NFM.dmg](https://github.com/skidtek/NFTB/releases/download/nfm-v0.4.0/NFM-0.4.0.dmg) |
-| [NFP — Never Forget a Paste](apps/nfp) | Historique du presse-papiers : retrouver au clavier et recoller tout ce qui a été copié. | 0.6.0 | [NFP.dmg](https://github.com/skidtek/NFTB/releases/download/nfp-v0.6.0/NFP-0.6.0.dmg) |
-| [NFF — Never Forget a Frame](apps/nff) | Captures d'écran, annotation, pipette à couleurs et règle à pixels. | 0.4.0 | [NFF.dmg](https://github.com/skidtek/NFTB/releases/download/nff-v0.4.0/NFF-0.4.0.dmg) |
-| [NCB — Never a Crowded Bar](apps/ncb) | Une barre des menus jamais encombrée : les icônes utiles visibles, les autres rangées. | 0.2.0 | [NCB.dmg](https://github.com/skidtek/NFTB/releases/download/ncb-v0.2.0/NCB-0.2.0.dmg) |
+| [OFA — One For All](apps/ofa) | Le lanceur : retrouve, pilote et met à jour les outils de la boîte. | 0.7.0 | [OFA.dmg](https://github.com/skidtek/NFTB/releases/download/ofa-v0.7.0/OFA-0.7.0.dmg) |
+| [NFM — Never Forget Meeting](apps/nfm) | Alerte plein écran avant chaque réunion de votre agenda, avec « Rejoindre » en un clic. | 0.5.0 | [NFM.dmg](https://github.com/skidtek/NFTB/releases/download/nfm-v0.5.0/NFM-0.5.0.dmg) |
+| [NFP — Never Forget a Paste](apps/nfp) | Historique du presse-papiers : retrouver au clavier et recoller tout ce qui a été copié. | 0.7.0 | [NFP.dmg](https://github.com/skidtek/NFTB/releases/download/nfp-v0.7.0/NFP-0.7.0.dmg) |
+| [NFF — Never Forget a Frame](apps/nff) | Captures d'écran, annotation, pipette à couleurs et règle à pixels. | 0.7.0 | [NFF.dmg](https://github.com/skidtek/NFTB/releases/download/nff-v0.7.0/NFF-0.7.0.dmg) |
+| [NCB — Never a Crowded Bar](apps/ncb) | Une barre des menus jamais encombrée : les icônes utiles visibles, les autres rangées. | 0.3.0 | [NCB.dmg](https://github.com/skidtek/NFTB/releases/download/ncb-v0.3.0/NCB-0.3.0.dmg) |
 | [NLF — Never Lose Focus](apps/nlf) | Un minuteur de focus dans la barre des menus, où chaque session donne un fruit. | 0.3.0 | [NLF.dmg](https://github.com/skidtek/NFTB/releases/download/nlf-v0.3.0/NLF-0.3.0.dmg) |
 
 D'autres outils arrivent : ils seront ajoutés ici au fil de leur publication.
@@ -56,7 +56,7 @@ D'autres outils arrivent : ils seront ajoutés ici au fil de leur publication.
 ## Principes
 
 - **Natives :** interface 100 % AppKit (via [`objc2`](https://github.com/madsmtm/objc2)), pas de web view.
-- **Privées :** aucun compte, aucun serveur, aucune télémétrie, aucun accès réseau (sauf : OFA lit la liste des versions publiées sur GitHub, option désactivée par défaut ; NFP charge l'aperçu des liens copiés, option activée par défaut et décochable).
+- **Privées :** aucun compte, aucun serveur, aucune télémétrie, aucun accès réseau (sauf : chaque app cherche ses mises à jour sur GitHub quand vous le demandez, ou chaque jour si vous cochez l'option ; OFA télécharge les outils que vous installez, et lit la liste des versions publiées sur GitHub à votre demande ; NFP charge l'aperçu des liens copiés, option activée par défaut et décochable).
 - **Légères :** une icône dans la barre des menus, pas d'icône dans le Dock.
 - **Personnalisables :** chaque comportement visible a un défaut sobre et un réglage.
 
@@ -68,11 +68,13 @@ Il faut un Mac Apple silicon sous macOS 26, et c'est tout.
 2. Dans la fenêtre, glissez l'app sur le dossier **Applications**, puis ouvrez-la depuis ce dossier.
 3. La première fois, macOS refuse de l'ouvrir : les apps sont signées par SKStudio, mais pas vérifiées par Apple. Cliquez **Terminé**, allez dans **Réglages Système → Confidentialité et sécurité**, descendez jusqu'au message qui nomme l'app, et cliquez **Ouvrir quand même**. N'acceptez que pour une app téléchargée depuis cette page.
 
-Pour mettre à jour, téléchargez la nouvelle version et remplacez l'ancienne : vos réglages et les autorisations accordées sont conservés. Les mises à jour en un clic d'OFA passent par le code source, ci-dessous.
+**Mettre à jour :** chaque app se met à jour seule, sans les autres et sans OFA : **Rechercher une mise à jour…** dans son menu, ou **Vérifier chaque jour** dans ses Réglages. L'app télécharge sa nouvelle version, vérifie qu'elle est signée par SKStudio, puis se relance. Vos réglages et les autorisations accordées sont conservés. Les versions qui n'ont pas encore cette commande se remplacent une dernière fois à la main, comme à l'installation.
+
+**OFA, le lanceur**, est facultatif : sa fenêtre présente tous les outils, et installe ou met à jour chacun d'un clic.
 
 ## Installer depuis le code source
 
-On installe d'abord **OFA, le lanceur**, puis, depuis sa fenêtre, les outils qui vous intéressent. OFA les compile sur votre Mac à partir de ce dépôt et les tient à jour.
+Pour les développeurs : OFA peut aussi compiler les outils sur votre Mac à partir de ce dépôt.
 
 Prérequis : un Mac Apple silicon sous macOS 26, les outils en ligne de commande Xcode (`xcode-select --install`) et Rust ([rustup.rs](https://rustup.rs)).
 
@@ -88,11 +90,11 @@ OFA est construit, signé, copié dans `/Applications` et lancé. Pour l'install
 
 **2. Installer les outils**
 
-Dans la fenêtre d'OFA, la section **À découvrir** présente chaque outil avec son résumé. Cliquez **Installer** sur ceux qui vous intéressent : OFA les compile, les copie dans le dossier d'installation (celui d'OFA, sauf si vous en choisissez un autre) et les lance. Installez-en d'autres quand vous voulez.
+Dans les Réglages d'OFA, onglet **Mises à jour**, choisissez **Le code source, compilé sur ce Mac**. Dans sa fenêtre, la section **À découvrir** présente chaque outil avec son résumé. Cliquez **Installer** sur ceux qui vous intéressent : OFA les compile, les copie dans le dossier d'installation (celui d'OFA, sauf si vous en choisissez un autre) et les lance. Installez-en d'autres quand vous voulez.
 
 **3. Rester à jour**
 
-Dans les Réglages d'OFA, onglet **Mises à jour**, cochez « Vérifier aussi les versions publiées sur GitHub » (désactivé par défaut). OFA signale alors les nouvelles versions et les installe d'un clic, lui compris (**Mettre à jour**, **Tout mettre à jour**).
+Dans les Réglages d'OFA, onglet **Mises à jour**, cochez « Vérifier automatiquement » (désactivé par défaut). OFA signale alors les nouvelles versions et les installe d'un clic, lui compris (**Mettre à jour**, **Tout mettre à jour**).
 
 **Signature :** sans certificat, les apps sont signées « ad-hoc » et fonctionnent normalement, mais macOS redemande leurs autorisations après chaque mise à jour. Pour l'éviter, créez une fois dans Trousseau d'accès un certificat de signature de code auto-signé nommé **SKStudio Dev** (Assistant de certification → Créer un certificat, type « Signature de code ») : OFA et `make` s'en servent automatiquement.
 

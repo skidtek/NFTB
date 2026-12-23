@@ -2,7 +2,7 @@
 //! multiples compris) ou une fenêtre seule, avec ou sans ombre. Le résultat arrive
 //! sur un fil d'arrière-plan et repart vers le fil principal.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use block2::RcBlock;
@@ -18,6 +18,8 @@ use objc2_screen_capture_kit::{
     SCScreenshotOutput, SCShareableContent, SCStreamConfiguration,
 };
 use toolbox_kit::system;
+
+use crate::windows::WindowInfo;
 
 /// Une capture réussie.
 pub struct Shot {
@@ -39,6 +41,14 @@ type DoneHandler = fn(Result<Shot, String>);
 /// Appelé sur le fil principal avec le résultat de la dernière capture.
 static DONE: Mutex<Option<DoneHandler>> = Mutex::new(None);
 
+/// Où part le résultat d'une capture, depuis un fil d'arrière-plan.
+type Deliver = Arc<dyn Fn(Outcome) + Send + Sync>;
+
+/// La destination ordinaire : `DONE`, sur le fil principal.
+fn to_done() -> Deliver {
+    Arc::new(deliver)
+}
+
 fn deliver(outcome: Outcome) {
     if let Ok(mut slot) = PENDING.lock() {
         *slot = Some(outcome);
@@ -57,7 +67,11 @@ fn deliver(outcome: Outcome) {
 }
 
 /// Le gestionnaire commun aux deux captures : image ou erreur.
-fn handler(start: Instant, points: NSSize) -> RcBlock<dyn Fn(*mut CGImage, *mut NSError)> {
+fn handler(
+    start: Instant,
+    points: NSSize,
+    deliver: Deliver,
+) -> RcBlock<dyn Fn(*mut CGImage, *mut NSError)> {
     RcBlock::new(move |image: *mut CGImage, error: *mut NSError| {
         let elapsed = start.elapsed().as_secs_f64() * 1000.0;
         // SAFETY: ScreenCaptureKit passe une image valide (ou nul) qu'il garde
@@ -82,6 +96,7 @@ fn handler(start: Instant, points: NSSize) -> RcBlock<dyn Fn(*mut CGImage, *mut 
 fn window_handler(
     start: Instant,
     scale: f64,
+    deliver: Deliver,
 ) -> RcBlock<dyn Fn(*mut SCScreenshotOutput, *mut NSError)> {
     RcBlock::new(
         move |output: *mut SCScreenshotOutput, error: *mut NSError| {
@@ -117,13 +132,17 @@ pub fn set_done(done: DoneHandler) {
 /// Capture `rect` (points, coordonnées AppKit globales). `main_height` : hauteur
 /// de l'écran principal, pour passer aux coordonnées de ScreenCaptureKit.
 pub fn capture_rect(rect: Rect, main_height: f64) {
+    rect_to(rect, main_height, to_done());
+}
+
+fn rect_to(rect: Rect, main_height: f64, deliver: Deliver) {
     let start = Instant::now();
     let flipped = rect.flipped(main_height);
     let cg = CGRect::new(
         CGPoint::new(flipped.x, flipped.y),
         CGSize::new(flipped.width, flipped.height),
     );
-    let block = handler(start, NSSize::new(rect.width, rect.height));
+    let block = handler(start, NSSize::new(rect.width, rect.height), deliver);
     // SAFETY: rectangle en points de l'espace écran ; le bloc est copié.
     unsafe { SCScreenshotManager::captureImageInRect_completionHandler(cg, Some(&block)) };
 }
@@ -135,6 +154,10 @@ const DESKTOP_ICON_LEVEL: isize = -2_147_483_603;
 /// Comme `capture_rect`, sans les icônes du bureau (réglage `hideDesktopIcons`) : la
 /// fenêtre du Finder qui les dessine est exclue, le bureau lui-même ne change pas.
 pub fn capture_rect_without_icons(rect: Rect, main_height: f64) {
+    rect_without_icons_to(rect, main_height, to_done());
+}
+
+fn rect_without_icons_to(rect: Rect, main_height: f64, deliver: Deliver) {
     let start = Instant::now();
     let flipped = rect.flipped(main_height);
     let block = RcBlock::new(
@@ -188,7 +211,7 @@ pub fn capture_rect_without_icons(rect: Rect, main_height: f64) {
                 config.setHeight((flipped.height * scale).round() as usize);
                 config.setCaptureResolution(SCCaptureResolutionType::Best);
                 config.setShowsCursor(false);
-                let done = handler(start, NSSize::new(rect.width, rect.height));
+                let done = handler(start, NSSize::new(rect.width, rect.height), deliver.clone());
                 SCScreenshotManager::captureImageWithFilter_configuration_completionHandler(
                     &filter,
                     &config,
@@ -334,6 +357,11 @@ pub fn load(path: &std::path::Path) -> Option<CFRetained<CGImage>> {
 
 /// Capture la fenêtre `window_id` seule (même à moitié cachée), avec ou sans ombre.
 pub fn capture_window(window_id: u32, shadow: bool) {
+    window_to(window_id, shadow, true, to_done());
+}
+
+/// `children` : avec ce qui dépend de la fenêtre (son menu ouvert).
+fn window_to(window_id: u32, shadow: bool, children: bool, deliver: Deliver) {
     let start = Instant::now();
     let block = RcBlock::new(
         move |content: *mut SCShareableContent, error: *mut NSError| {
@@ -365,7 +393,8 @@ pub fn capture_window(window_id: u32, shadow: bool) {
                 let config = SCScreenshotConfiguration::new();
                 config.setShowsCursor(false);
                 config.setIgnoreShadows(!shadow);
-                let done = window_handler(start, scale);
+                config.setIncludeChildWindows(children);
+                let done = window_handler(start, scale, deliver.clone());
                 SCScreenshotManager::captureScreenshotWithFilter_configuration_completionHandler(
                     &filter,
                     &config,
@@ -380,6 +409,175 @@ pub fn capture_window(window_id: u32, shadow: bool) {
             true, true, &block,
         )
     };
+}
+
+// --- Écran figé -----------------------------------------------------------------------
+
+/// Tous les écrans tels qu'ils étaient au raccourci, menus ouverts compris.
+pub struct Frozen {
+    /// Cadre de chaque écran (points AppKit) et son image.
+    pub screens: Vec<(Rect, CFRetained<CGImage>)>,
+    /// Les menus ouverts, et la fenêtre de devant tant qu'elle était active (sélection
+    /// en couleur, boutons allumés), pris seuls : numéro, sans ombre puis avec.
+    windows: Vec<(u32, [Shot; 2])>,
+}
+
+impl Frozen {
+    /// La zone `rect`, découpée dans l'image de son écran.
+    pub fn cut(&self, rect: Rect) -> Option<Shot> {
+        let center = (rect.x + rect.width / 2.0, rect.y + rect.height / 2.0);
+        let (screen, image) = self.screens.iter().find(|(s, _)| s.contains(center))?;
+        let size = pixel_size(image);
+        let (x, y, width, height) = rect.in_image_of(screen, size)?;
+        let part = CGImage::with_image_in_rect(
+            Some(image),
+            CGRect::new(
+                CGPoint::new(x as f64, y as f64),
+                CGSize::new(width as f64, height as f64),
+            ),
+        )?;
+        let scale = size.0 as f64 / screen.width;
+        Some(Shot {
+            image: part,
+            points: NSSize::new(width as f64 / scale, height as f64 / scale),
+            elapsed_ms: 0.0,
+        })
+    }
+
+    /// La fenêtre ou le menu `id`, si on l'a pris seul au raccourci.
+    pub fn window(self, id: u32, shadow: bool) -> Option<Shot> {
+        let (_, [plain, shadowed]) = self.windows.into_iter().find(|(w, _)| *w == id)?;
+        Some(if shadow { shadowed } else { plain })
+    }
+
+    /// Le cadre visible d'un menu : celui que donne macOS (`rect`) comprend une large
+    /// marge transparente, où est son ombre. Pris seul, un menu en verre perd ce qu'il
+    /// laisse voir et devient gris : on garde ses pixels à l'écran, et sa forme arrondie.
+    pub fn trim(&mut self, id: u32, rect: Rect) -> Rect {
+        let Some(index) = self.windows.iter().position(|(w, _)| *w == id) else {
+            return rect;
+        };
+        let alone = &self.windows[index].1[0];
+        let Some((shape, width, height)) = rgba(&alone.image) else {
+            return rect;
+        };
+        let Some((x, y, w, h)) = nff_core::geometry::opaque_bounds(&shape, width, height) else {
+            return rect;
+        };
+        let scale = width as f64 / alone.points.width.max(1.0);
+        let at = |pixels: usize| pixels as f64 / scale;
+        let visible = Rect::new(
+            rect.x + at(x),
+            rect.y + rect.height - at(y) - at(h),
+            at(w),
+            at(h),
+        );
+        let on_screen = || {
+            let cut = self.cut(visible)?;
+            let (mut data, cut_width, cut_height) = rgba(&cut.image)?;
+            if (cut_width, cut_height) == (w, h) {
+                nff_core::geometry::keep_shape(&mut data, w, &shape, width, (x, y));
+            }
+            let space = CGImage::color_space(Some(&cut.image));
+            let image = from_rgba(&data, cut_width, cut_height, space.as_deref())?;
+            Some(Shot { image, ..cut })
+        };
+        match (on_screen(), on_screen()) {
+            (Some(plain), Some(shadowed)) => self.windows[index].1 = [plain, shadowed],
+            // Hors de l'écran figé : il sera pris au clic.
+            _ => {
+                self.windows.remove(index);
+            }
+        }
+        visible
+    }
+}
+
+/// Les captures d'un écran figé, à mesure qu'elles arrivent.
+type Round = Arc<Mutex<Vec<Option<Outcome>>>>;
+
+/// L'écran figé prêt, en attente du fil principal : cadres, fenêtres seules, images.
+type Ready = (Vec<Rect>, Vec<u32>, Vec<Outcome>);
+
+static FROZEN: Mutex<Option<Ready>> = Mutex::new(None);
+/// Reçoit l'écran figé, sur le fil principal.
+type FrozenHandler = fn(Result<Frozen, String>);
+
+static FROZEN_DONE: Mutex<Option<FrozenHandler>> = Mutex::new(None);
+
+/// Photographie tous les écrans d'un coup, et chaque fenêtre de `alone` seule ; `done` est
+/// appelé sur le fil principal quand tout est là.
+pub fn freeze(
+    screens: Vec<Rect>,
+    alone: Vec<WindowInfo>,
+    main_height: f64,
+    hide_icons: bool,
+    done: FrozenHandler,
+) {
+    if let Ok(mut slot) = FROZEN_DONE.lock() {
+        *slot = Some(done);
+    }
+    let count = screens.len() + 2 * alone.len();
+    let round: Round = Arc::new(Mutex::new((0..count).map(|_| None).collect()));
+    let asked = Arc::new((
+        screens.clone(),
+        alone.iter().map(|w| w.id).collect::<Vec<_>>(),
+    ));
+    let slot = |index: usize| -> Deliver {
+        let (round, asked) = (round.clone(), asked.clone());
+        Arc::new(move |outcome| {
+            let Ok(mut shots) = round.lock() else { return };
+            shots[index] = Some(outcome);
+            if shots.iter().any(Option::is_none) {
+                return;
+            }
+            let shots = shots.drain(..).flatten().collect();
+            if let Ok(mut ready) = FROZEN.lock() {
+                *ready = Some((asked.0.clone(), asked.1.clone(), shots));
+            }
+            system::on_main_thread(frozen_ready);
+        })
+    };
+    for (index, screen) in screens.iter().enumerate() {
+        if hide_icons {
+            rect_without_icons_to(*screen, main_height, slot(index));
+        } else {
+            rect_to(*screen, main_height, slot(index));
+        }
+    }
+    for (index, window) in alone.iter().enumerate() {
+        let first = screens.len() + 2 * index;
+        window_to(window.id, false, !window.menu, slot(first));
+        window_to(window.id, true, !window.menu, slot(first + 1));
+    }
+}
+
+fn frozen_ready() {
+    let ready = FROZEN.lock().ok().and_then(|mut r| r.take());
+    let done = FROZEN_DONE.lock().ok().and_then(|d| *d);
+    let (Some((places, alone, mut shots)), Some(done)) = (ready, done) else {
+        return;
+    };
+    let mut taken = shots.split_off(places.len()).into_iter();
+    let shot = |(image, points, elapsed_ms)| Shot {
+        image,
+        points,
+        elapsed_ms,
+    };
+    // Ces fenêtres seules sont un plus : celle qui manque sera prise au clic.
+    let windows = alone
+        .into_iter()
+        .filter_map(|id| {
+            let (plain, shadowed) = (taken.next()?, taken.next()?);
+            Some((id, [shot(plain.ok()?), shot(shadowed.ok()?)]))
+        })
+        .collect();
+    let screens: Result<Vec<_>, String> = places
+        .into_iter()
+        .zip(shots)
+        .map(|(place, outcome)| outcome.map(|(image, _, _)| (place, image)))
+        .collect();
+    done(screens.map(|screens| Frozen { screens, windows }));
 }
 
 /// PNG de l'image (pixels réels : 2× sur Retina). La taille en points y est inscrite

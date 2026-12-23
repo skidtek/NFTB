@@ -138,7 +138,8 @@ Personnalisation par agenda : une clé `calendarOverrides`, dictionnaire indexé
 
 **Confidentialité**
 
-- Aucun accès réseau, aucune télémétrie, aucun fichier de log contenant des titres de réunion.
+- Mises à jour (`toolbox_kit::updates`) : l'app lit la liste de **ses propres** versions sur GitHub, à la demande (menu, Réglages) ou chaque jour si `checkUpdates` est coché (décoché par défaut), télécharge son DMG, vérifie la signature « SKStudio Dev » et le numéro, puis se remplace et se relance. Rien n'est envoyé sur l'utilisateur. Ni OFA ni les autres apps n'interviennent. Retiré d'une version App Store (feature `app-store`).
+- Aucun autre accès réseau, aucune télémétrie, aucun fichier de log contenant des titres de réunion.
 - Les logs (`os_log` ou `tracing`) n'écrivent que des identifiants et des horaires.
 
 ## Détection des liens de visio

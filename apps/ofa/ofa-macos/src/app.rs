@@ -9,6 +9,7 @@ use objc2::rc::Retained;
 use objc2_app_kit::{NSApplication, NSMenu, NSPasteboard, NSPasteboardTypeString};
 use objc2_foundation::{NSBundle, NSString, NSUserDefaults};
 use ofa_core::CATALOG;
+use ofa_core::github::Origin;
 use ofa_core::state::{Entry, ToolState};
 use toolbox_kit::appearance::{self, Appearance};
 use toolbox_kit::hotkey::Shortcut;
@@ -294,22 +295,12 @@ impl App {
         }));
     }
 
-    /// ↻ : le dépôt local, et GitHub si l'option est activée.
+    /// ↻ : les versions publiées sur GitHub (et le dossier source, s'il sert).
     pub fn check_now(&self) {
-        self.refresh_sources(true);
-        if crate::github::enabled() {
-            // La réponse vient avec le résultat ; déjà en cours : on l'attend aussi.
-            self.github_asked.set(true);
-            self.toast.show("Vérification sur GitHub…");
-            crate::github::check();
-        } else {
-            self.answer_check(ofa_core::update::GitHubCheck::Disabled);
-        }
-    }
-
-    fn answer_check(&self, github: ofa_core::update::GitHubCheck) {
-        let text = ofa_core::update::check_summary(self.update_count(), github);
-        self.toast.show(&text);
+        // La réponse vient avec le résultat ; déjà en cours : on l'attend aussi.
+        self.github_asked.set(true);
+        self.toast.show("Vérification sur GitHub…");
+        crate::github::check();
     }
 
     /// La vérification GitHub est finie (thread principal).
@@ -320,17 +311,19 @@ impl App {
         self.refresh_settings();
         // Demandée par l'utilisateur : elle a une réponse ; en arrière-plan, non.
         if self.github_asked.replace(false) {
-            self.answer_check(match (crate::github::enabled(), ok) {
-                (false, _) => ofa_core::update::GitHubCheck::Disabled,
-                (true, true) => ofa_core::update::GitHubCheck::Done,
-                (true, false) => ofa_core::update::GitHubCheck::Unreachable,
-            });
+            self.toast
+                .show(&ofa_core::update::check_summary(self.update_count(), ok));
         }
     }
 
-    /// Une note en haut de la fenêtre : dépôt introuvable, ou outils dont les
-    /// changements ne peuvent pas être suivis.
+    /// Une note en haut de la fenêtre : versions jamais vérifiées, dépôt introuvable,
+    /// ou outils dont les changements ne peuvent pas être suivis.
     fn window_notice(&self) -> Option<String> {
+        if crate::github::origin() == Origin::Download {
+            return crate::github::last_check().is_none().then(|| {
+                "Versions pas encore vérifiées : cliquez ↻, ou cochez la vérification automatique dans Réglages → Mises à jour (⌘,).".to_owned()
+            });
+        }
         let folder = crate::source::folder();
         if crate::source::folder_is_valid(&folder) {
             let untracked = ofa_core::update::untracked(&self.cards.borrow());
@@ -508,7 +501,11 @@ impl App {
     /// Ajoute un outil à la file ; il démarre tout de suite si rien ne compile.
     fn enqueue(&self, tool: &'static ofa_core::Tool) {
         self.failures.borrow_mut().remove(tool.bundle_id);
-        if let Err(message) = crate::builder::prerequisites(&crate::source::folder()) {
+        let ready = match crate::github::origin() {
+            Origin::Download => Ok(()),
+            Origin::Source => crate::builder::prerequisites(&crate::source::folder()),
+        };
+        if let Err(message) = ready {
             tracing::warn!(outil = tool.initials, "prérequis manquant pour compiler");
             self.failures.borrow_mut().insert(
                 tool.bundle_id,
@@ -541,17 +538,22 @@ impl App {
             .borrow()
             .iter()
             .chain(self.self_card.borrow().iter())
-            .any(|c| c.tool.bundle_id == tool.bundle_id && c.needs_pull());
+            .any(|c| c.tool.bundle_id == tool.bundle_id && c.needs_fetch());
         // Sur place pour une mise à jour, sinon dans le dossier choisi.
         let install_dir = tools::install_dir(tool);
-        match crate::builder::Job::start(
+        let order = crate::builder::Order {
             tool,
-            &crate::source::folder(),
             was_running,
             first_install,
-            pull,
-            &install_dir,
-        ) {
+            install_dir: &install_dir,
+        };
+        let download = crate::github::origin() == Origin::Download;
+        let job = if download {
+            crate::builder::Job::download(order)
+        } else {
+            crate::builder::Job::build(order, &crate::source::folder(), pull)
+        };
+        match job {
             Ok(job) => {
                 *self.job.borrow_mut() = Some(job);
                 self.show_window();
@@ -561,7 +563,7 @@ impl App {
                 self.failures.borrow_mut().insert(
                     tool.bundle_id,
                     ofa_core::build::BuildState::Failed {
-                        stage: ofa_core::build::Stage::Compilation,
+                        stage: ofa_core::build::Stage::Installation,
                         message,
                     },
                 );
@@ -598,24 +600,30 @@ impl App {
         let tool = job.tool;
         if job.cancelled {
             self.toast
-                .show(&format!("Compilation de {} annulée", tool.initials));
+                .show(&format!("Installation de {} annulée", tool.initials));
         } else if !ok {
-            tracing::warn!(outil = tool.initials, "compilation ratée");
+            tracing::warn!(outil = tool.initials, "installation ratée");
             self.failures
                 .borrow_mut()
                 .insert(tool.bundle_id, job.state.clone());
-            self.announce(&format!("Échec de la compilation de {}", tool.initials));
+            self.announce(&format!("{} n'a pas pu être installé", tool.initials));
         } else if job.is_self {
             // OFA : un script le remplace et le relance une fois sorti.
-            let installed = ofa_core::build::self_install_path(
-                &tools::own_path(),
-                tools::app_path(tool.bundle_id).as_deref(),
-                tools::chosen_dir().as_deref(),
-            );
-            match crate::builder::replace_self(&crate::source::folder(), &installed) {
+            let replaced = if job.downloaded {
+                let installed = format!("{}/{}.app", job.install_dir, tool.initials);
+                toolbox_kit::download::replace_self(&installed, Some("ofa://window"))
+            } else {
+                let installed = ofa_core::build::self_install_path(
+                    &tools::own_path(),
+                    tools::app_path(tool.bundle_id).as_deref(),
+                    tools::chosen_dir().as_deref(),
+                );
+                crate::builder::replace_self(&crate::source::folder(), &installed)
+            };
+            match replaced {
                 Ok(()) => {
                     tools::quit_other_copies();
-                    tracing::info!("OFA compilé : relance sur la nouvelle version");
+                    tracing::info!("OFA prêt : relance sur la nouvelle version");
                     NSApplication::sharedApplication(self.mtm).terminate(None);
                     return;
                 }
@@ -892,6 +900,7 @@ impl App {
             source_can_pull: crate::source::can_pull(&crate::source::folder()),
             install_dir: tools::new_tools_dir(),
             install_dir_chosen: tools::chosen_dir().is_some(),
+            origin: crate::github::origin(),
             check_github: crate::github::enabled(),
             check_interval: crate::github::interval(),
             last_check: crate::github::last_check(),
@@ -1011,6 +1020,14 @@ impl App {
 
     pub fn reset_install_dir(&self) {
         tools::set_chosen_dir(None);
+        self.refresh_sources(true);
+        self.refresh_settings();
+    }
+
+    /// GitHub ou code source : les cartes et l'onglet suivent.
+    pub fn set_origin(&self, origin: Origin) {
+        crate::github::set_origin(origin);
+        tracing::info!(origine = origin.code(), "origine des outils");
         self.refresh_sources(true);
         self.refresh_settings();
     }

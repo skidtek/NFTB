@@ -1,4 +1,4 @@
-//! Compilation par OFA (spec : « Installer et mettre à jour », J7) : étapes lues
+//! Installation par OFA, téléchargement ou compilation (spec : « Installer et mettre à jour », J7) : étapes lues
 //! dans la sortie de `make`, progression, erreur à montrer, file d'attente.
 
 use std::collections::VecDeque;
@@ -6,10 +6,12 @@ use std::collections::VecDeque;
 /// Étape d'une compilation, dans l'ordre.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Stage {
-    /// `git pull` (seulement pour une version publiée sur GitHub).
+    /// L'app prête à l'emploi, ou `git pull` avant de compiler.
     Download,
     Compilation,
     Signature,
+    /// Signature de l'app téléchargée.
+    Verification,
     Installation,
 }
 
@@ -19,6 +21,7 @@ impl Stage {
             Self::Download => "Téléchargement",
             Self::Compilation => "Compilation",
             Self::Signature => "Signature",
+            Self::Verification => "Vérification",
             Self::Installation => "Installation",
         }
     }
@@ -31,7 +34,8 @@ pub enum BuildState {
     Queued,
     Running {
         stage: Stage,
-        /// Crates compilées jusqu'ici (sert à faire avancer la barre).
+        /// Crates compilées jusqu'ici, ou pourcentage téléchargé (sert à faire
+        /// avancer la barre).
         compiled: u32,
     },
     Failed {
@@ -63,12 +67,12 @@ impl BuildState {
         match self {
             Self::Queued | Self::Failed { .. } => 0.0,
             Self::Running { stage, compiled } => match stage {
-                Stage::Download => 0.02,
+                Stage::Download => 0.02 + 0.78 * f64::from((*compiled).min(100)) / 100.0,
                 Stage::Compilation => {
                     let n = f64::from(*compiled);
                     0.05 + 0.75 * n / (n + 8.0)
                 }
-                Stage::Signature => 0.85,
+                Stage::Signature | Stage::Verification => 0.85,
                 Stage::Installation => 0.95,
             },
         }
@@ -77,7 +81,7 @@ impl BuildState {
     /// Texte de la carte : « Compilation… 42 % », « En attente… », « Échec ».
     pub fn label(&self) -> String {
         match self {
-            Self::Queued => "En attente d'une autre compilation…".to_owned(),
+            Self::Queued => "En attente d'une autre installation…".to_owned(),
             Self::Running { stage, .. } => {
                 format!("{}… {} %", stage.label(), (self.progress() * 100.0).round())
             }

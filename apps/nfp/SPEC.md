@@ -157,7 +157,7 @@ Tout est stocké localement dans une base SQLite, et rien ne quitte le Mac.
 | `hideFromScreenSharing` | booléen | vrai |
 | `ignorePasswords` | ignorer ce qui ressemble à un mot de passe | vrai |
 | `forgetClearedCopies` | oublier une copie que son coffre efface du presse-papiers | vrai |
-| `linkPreviews` | charger le titre et l'image des pages web (seul accès réseau) | vrai |
+| `linkPreviews` | charger le titre et l'image des pages web (seul accès réseau, avec les mises à jour) | vrai |
 | `soundOnCopy` | son système ou aucun | aucun |
 | `whatsNewAfterUpdate` | montrer la fenêtre « Nouveautés » après une mise à jour | vrai |
 | `spaceOpensQuickLook` | Espace ouvre l'aperçu quand la recherche est vide (⌘Y marche toujours) | vrai |
@@ -170,7 +170,8 @@ Tout est stocké localement dans une base SQLite, et rien ne quitte le Mac.
 **Confidentialité**
 
 - Masquer NFP des partages et enregistrements d'écran : `sharingType = .none` sur ses fenêtres.
-- Aucune télémétrie, aucun accès réseau sauf l'aperçu des liens, coché par défaut et décochable ; les logs ne contiennent jamais le contenu copié.
+- Mises à jour (`toolbox_kit::updates`) : l'app lit la liste de **ses propres** versions sur GitHub, à la demande (menu, Réglages) ou chaque jour si `checkUpdates` est coché (décoché par défaut), télécharge son DMG, vérifie la signature « SKStudio Dev » et le numéro, puis se remplace et se relance. Rien n'est envoyé sur l'utilisateur. Ni OFA ni les autres apps n'interviennent. Retiré d'une version App Store (feature `app-store`).
+- Aucune télémétrie, aucun autre accès réseau sauf l'aperçu des liens, coché par défaut et décochable ; les logs ne contiennent jamais le contenu copié.
 - **Aperçu des liens** (Réglages → Confidentialité) : NFP lit la page par LinkPresentation, comme Messages, et garde son titre et une image réduite (à défaut, l'icône du site) dans la base locale, avec le lien : ils sont effacés en même temps que lui, et tous quand on décoche l'option.
   - Seuls les liens **visibles** dans le bandeau ouvert sont chargés, jamais au moment de la copie ; trois à la fois, une seule fois par lien (nouvel essai 30 min après un échec).
   - Jamais chargés (`nfp-core::link::previewable`) : adresses autres que `https`, adresses IP, réseau local, identifiants dans l'adresse, et tout ce qui ressemble à un code secret ou à un lien à usage unique (jeton, réinitialisation, invitation, désinscription…). Ce tri est prudent mais ne peut pas être parfait ; les Réglages le disent.

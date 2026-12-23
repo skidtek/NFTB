@@ -12,6 +12,13 @@ pub const NOTES: Notes = Notes {
     },
     features: &[
         Feature {
+            version: "0.5.0",
+            title: "NFM se met à jour seul",
+            text: "Menu de NFM → Rechercher une mise à jour : la nouvelle version est téléchargée depuis GitHub, vérifiée, puis lancée. Vos réglages restent. Pour être prévenu : Réglages → Général → Vérifier chaque jour, décoché par défaut.",
+            image: include_bytes!("../nouveautes/mise-a-jour.jpg"),
+            image_label: "Ligne Mises à jour des Réglages : la case Vérifier chaque jour et le bouton Mettre à jour",
+        },
+        Feature {
             version: "0.4.0",
             title: "Un problème ? NFM s'explique",
             text: "Réglages → Général → Diagnostic : copiez un résumé à joindre à votre message, ou gardez un journal détaillé. Dans le Terminal, l'option --help dit le reste. Rien n'est envoyé, et rien de personnel n'y figure.",
