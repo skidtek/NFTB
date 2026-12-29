@@ -1,6 +1,6 @@
 [package]
 name = "nfm"
-version = "0.5.1"
+version = "0.5.2"
 description = "NFM — Never Forget Meeting"
 edition.workspace = true
 license.workspace = true

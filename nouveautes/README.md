@@ -8,10 +8,19 @@ Tout ce qui a été ajouté, du plus récent au plus ancien.
 | --- | --- |
 | NCB — Never a Crowded Bar | [0.3.1](#ncb-v0.3.1) · [0.3.0](#ncb-v0.3.0) · [0.2.0](#ncb-v0.2.0) · [0.1.2](#ncb-v0.1.2) · [0.1.1](#ncb-v0.1.1) · [0.1.0](#ncb-v0.1.0) |
 | NFF — Never Forget a Frame | [0.8.0](#nff-v0.8.0) · [0.7.2](#nff-v0.7.2) · [0.7.1](#nff-v0.7.1) · [0.7.0](#nff-v0.7.0) · [0.6.1](#nff-v0.6.1) · [0.6.0](#nff-v0.6.0) · [0.5.0](#nff-v0.5.0) · [0.4.0](#nff-v0.4.0) · [0.3.1](#nff-v0.3.1) · [0.3.0](#nff-v0.3.0) · [0.2.0](#nff-v0.2.0) · [0.1.0](#nff-v0.1.0) |
-| NFM — Never Forget Meeting | [0.5.1](#nfm-v0.5.1) · [0.5.0](#nfm-v0.5.0) · [0.4.0](#nfm-v0.4.0) · [0.3.0](#nfm-v0.3.0) · [0.2.0](#nfm-v0.2.0) · [0.1.0](#nfm-v0.1.0) |
+| NFM — Never Forget Meeting | [0.5.2](#nfm-v0.5.2) · [0.5.1](#nfm-v0.5.1) · [0.5.0](#nfm-v0.5.0) · [0.4.0](#nfm-v0.4.0) · [0.3.0](#nfm-v0.3.0) · [0.2.0](#nfm-v0.2.0) · [0.1.0](#nfm-v0.1.0) |
 | NFP — Never Forget a Paste | [0.7.1](#nfp-v0.7.1) · [0.7.0](#nfp-v0.7.0) · [0.6.0](#nfp-v0.6.0) · [0.5.0](#nfp-v0.5.0) · [0.4.0](#nfp-v0.4.0) · [0.3.0](#nfp-v0.3.0) · [0.2.0](#nfp-v0.2.0) · [0.1.0](#nfp-v0.1.0) |
 | NLF — Never Lose Focus | [0.3.0](#nlf-v0.3.0) · [0.2.0](#nlf-v0.2.0) · [0.1.0](#nlf-v0.1.0) |
 | OFA — One For All | [0.7.1](#ofa-v0.7.1) · [0.7.0](#ofa-v0.7.0) · [0.6.0](#ofa-v0.6.0) · [0.5.0](#ofa-v0.5.0) · [0.4.1](#ofa-v0.4.1) · [0.4.0](#ofa-v0.4.0) · [0.3.1](#ofa-v0.3.1) · [0.3.0](#ofa-v0.3.0) · [0.2.2](#ofa-v0.2.2) · [0.2.1](#ofa-v0.2.1) · [0.2.0](#ofa-v0.2.0) · [0.1.1](#ofa-v0.1.1) · [0.1.0](#ofa-v0.1.0) |
+
+<!-- 2026-12-29 -->
+## 29 décembre 2026
+
+<a id="nfm-v0.5.2"></a>
+
+### NFM 0.5.2 : La case « Afficher le lien de la réunion » fait effet
+
+Dans les Réglages, cocher ou décocher « Afficher le lien de la réunion » change enfin l'alerte. Jusqu'ici, la case restait sans effet.
 
 <!-- 2026-12-23 -->
 ## 23 décembre 2026

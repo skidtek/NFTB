@@ -123,7 +123,7 @@ define_class!(
         fn toggle_setting(&self, sender: &NSButton) {
             let id = identifier(sender);
             let on = sender.state() == NSControlStateValueOn;
-            for key in [SHOW_ICON, SHOW_COUNTDOWN, SKIP_ALL_DAY, SKIP_DECLINED, LAUNCH_AT_LOGIN] {
+            for key in [SHOW_ICON, SHOW_LINK, SHOW_COUNTDOWN, SKIP_ALL_DAY, SKIP_DECLINED, LAUNCH_AT_LOGIN] {
                 if id == key {
                     send(SettingsAction::Toggle(key, on));
                 }
